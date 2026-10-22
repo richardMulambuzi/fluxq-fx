@@ -1,9 +1,9 @@
 services:
   api:
-    build: ./njira_fx_api
+    build: ./njira_markets
     ports:
       - "8000:9090"
-    env_file: ./njira_fx_api/.env
+    env_file: ./njira_markets/.env
     environment:
       - RUNALL_PORT=9090
     command: python manage.py runall --port 9090

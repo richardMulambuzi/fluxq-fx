@@ -29,7 +29,7 @@ from forex.backtest.parser import infer_timeframe, parse_csv, parse_tf_csv
 REAL_HEADER = "Date,open,high,low,close,tick_volume"
 REAL_ROW = "2012-11-14 05:15:00,83042.0,83055.0,83029.0,83048.0,313"
 
-# njira_fx_api/ (project root = 2 up from forex/tests).
+# njira_markets/ (project root = 2 up from forex/tests).
 _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 REAL_M15_PATH = os.path.join(_PROJECT_ROOT, "historical-data", "AUDJPY", "AUDJPYm15.csv")
 REAL_H1_PATH = os.path.join(_PROJECT_ROOT, "historical-data", "AUDJPY", "AUDJPYh1.csv")

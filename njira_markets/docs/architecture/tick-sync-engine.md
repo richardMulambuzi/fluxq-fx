@@ -6,7 +6,7 @@
 | **Owner** | CTO / Principal Software Architect |
 | **Decision record** | ADR `dec-20260819-fc8319` — "Broker-independent, timestamp-driven rolling tick synchronization engine" (user-approved) |
 | **Date** | 2026-08-19 |
-| **Applies to** | `njira_fx_api` (Django 5.2 + DRF, Python 3.12, venv `njira_fx_api/myvenv`) |
+| **Applies to** | `njira_markets` (Django 5.2 + DRF, Python 3.12, venv `njira_markets/myvenv`) |
 | **Consumers** | `backend-dev`, `database-engineer`, `async-engineer`, `qa-engineer`, `api-architect`, `tech-lead` |
 
 > **ADR note**: the decision record `dec-20260819-fc8319` was approved in the

@@ -6,7 +6,7 @@ A monorepo with two applications:
 
 | Path | What it is | Stack |
 |------|------------|-------|
-| [`njira_fx_api/`](njira_fx_api/) | Trading backend: signal engine, risk manager, broker integration, REST API | Django 5.2 + DRF, ClickHouse, cTrader Open API, background workers |
+| [`njira_markets/`](njira_markets/) | Trading backend: signal engine, risk manager, broker integration, REST API | Django 5.2 + DRF, ClickHouse, cTrader Open API, background workers |
 | [`njira_fx_ui/`](njira_fx_ui/) | Web dashboard: accounts, live charts, signals, trade history | Next.js 16 + React 19 + TypeScript + Tailwind |
 
 ---
@@ -80,7 +80,7 @@ XAUUSD 2024 walk-forward passed 4 of 4 folds positive, with a train/test expecta
 
 **Known limits, stated plainly:** 2024 was an adverse year for EURUSD and no tested filter isolates it; the results are still in-sample in the sense that instrument and setup were chosen after seeing outcomes; roughly 56% of trading days produce no signal at all (structural: the enabled analyzer requires two joined 4H levels and only the two most recent are eligible). Silver (XAGUSD) is unprofitable at any win rate because the round-trip cost is 1.45–2.35R against 1R of risk, so the system does not trade it.
 
-Full detail: [`njira_fx_api/README.MD`](njira_fx_api/README.MD).
+Full detail: [`njira_markets/README.MD`](njira_markets/README.MD).
 
 ---
 
@@ -88,7 +88,7 @@ Full detail: [`njira_fx_api/README.MD`](njira_fx_api/README.MD).
 
 ```
         ┌──────────────┐        ┌──────────────────────────────────────────┐
-        │  Broker      │  ticks │  njira_fx_api (Django)                   │
+        │  Broker      │  ticks │  njira_markets (Django)                   │
         │  cTrader /   ├───────►│  ticks engine → candle registry          │
         │  Pepperstone │        │      → multi-timeframe aggregation       │
         └──────┬───────┘        │      → structure / liquidity / FVG /     │
@@ -123,7 +123,7 @@ The backtest engine replays base candles through the *same* pipeline the live ti
 
 ```bash
 # API
-cd njira_fx_api
+cd njira_markets
 python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # fill in broker + ClickHouse credentials
@@ -142,7 +142,7 @@ Or bring both up with Docker:
 docker compose up -d --build     # API :9090, UI :3000
 ```
 
-Configuration lives in `njira_fx_api/.env`: Django secrets, database and ClickHouse connection, broker credentials, `TRADING_PROVIDER` / `TRADING_MODE`, risk limits, spread and position limits, timeframe map, JWT and mail keys. See the environment variable tables in [`njira_fx_api/README.MD`](njira_fx_api/README.MD).
+Configuration lives in `njira_markets/.env`: Django secrets, database and ClickHouse connection, broker credentials, `TRADING_PROVIDER` / `TRADING_MODE`, risk limits, spread and position limits, timeframe map, JWT and mail keys. See the environment variable tables in [`njira_markets/README.MD`](njira_markets/README.MD).
 
 ---
 
@@ -150,7 +150,7 @@ Configuration lives in `njira_fx_api/.env`: Django secrets, database and ClickHo
 
 ```
 .
-├── njira_fx_api/          Django backend
+├── njira_markets/          Django backend
 │   ├── forex/             core app: analysis engines, broker, backtest, risk manager
 │   │   ├── analysis/      structure, liquidity, order blocks, FVG, volume profile, signal engine
 │   │   ├── backtest/      engine + MT4/MT5/HistData CSV parsing
@@ -170,7 +170,7 @@ Configuration lives in `njira_fx_api/.env`: Django secrets, database and ClickHo
 
 ## 7. Documentation
 
-- Backend documentation and measured strategy results: [`njira_fx_api/README.MD`](njira_fx_api/README.MD)
+- Backend documentation and measured strategy results: [`njira_markets/README.MD`](njira_markets/README.MD)
 - Frontend documentation: [`njira_fx_ui/README.md`](njira_fx_ui/README.md)
 - Architecture audit: [`docs/architecture-audit.md`](docs/architecture-audit.md)
 - Live OpenAPI schema: `/swagger` on a running API instance

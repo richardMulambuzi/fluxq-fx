@@ -5,7 +5,7 @@ Runs each strategy twice: once sequentially on its own engine, once across
 independent threads so the whole roster executes at the same time. The two
 passes are compared to show whether concurrency changes the result.
 
-Usage (from njira_fx_api/):
+Usage (from njira_markets/):
     DJANGO_SETTINGS_MODULE=forex.settings ./myvenv/bin/python run_strategy_scan.py
 """
 

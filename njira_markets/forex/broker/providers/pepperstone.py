@@ -66,7 +66,7 @@ from forex.pepperstone.execution_engine import TradeExecutor
 
 logger = logging.getLogger("forex.broker.pepperstone")
 
-# Backend root: .../njira_fx_api (parents: providers -> broker -> forex -> root).
+# Backend root: .../njira_markets (parents: providers -> broker -> forex -> root).
 _BACKEND_ROOT = Path(__file__).resolve().parents[3]
 
 # Subprocess query timeout (seconds). The worker itself defaults to 15s; this

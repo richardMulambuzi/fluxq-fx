@@ -9,7 +9,7 @@
 | **Governing spec** | `docs/architecture/tick-sync-engine.md` (628 lines, ADR `dec-20260819-fc8319`) — all section citations below refer to it |
 | **Date** | 2026-08-19 |
 | **Squad** | `backend-dev` (Senior), `database-engineer` (Senior), `performance-engineer` (Senior); `async-engineer` + `qa-engineer` implement T6/T9 from the specs in this plan |
-| **External dependency** | `api-architect` — `njira_fx_api/docs/architecture/tick-sync-contracts.md` does **NOT exist yet**. T7 is BLOCKED on it. T2 proceeds on the spec §5.6 baseline shape and reconciles when the contract lands (additive, low risk). |
+| **External dependency** | `api-architect` — `njira_markets/docs/architecture/tick-sync-contracts.md` does **NOT exist yet**. T7 is BLOCKED on it. T2 proceeds on the spec §5.6 baseline shape and reconciles when the contract lands (additive, low risk). |
 
 ---
 
@@ -381,7 +381,7 @@ class BackfillPlanner:
 
 ## 5. Open items (escalate to builder)
 
-1. **api-architect**: `njira_fx_api/docs/architecture/tick-sync-contracts.md` does not exist — T7 is blocked; T2 ships on the §5.6 baseline and reconciles (spec §12).
+1. **api-architect**: `njira_markets/docs/architecture/tick-sync-contracts.md` does not exist — T7 is blocked; T2 ships on the §5.6 baseline and reconciles (spec §12).
 2. **builder**: persist ADR `dec-20260819-fc8319` to the Memory Fabric (router unavailable in this session — spec §0/§12).
 3. **builder**: persist this plan + task states via Memory Fabric (`handoff create tick-sync-implementation`) when the router is available.
 4. **qa-engineer** owns T9 scenarios (spec §9); **async-engineer** owns T6 implementation (spec §5.5/§5.6) — both delegated by builder per chain-of-command.

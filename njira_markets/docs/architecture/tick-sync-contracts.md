@@ -6,7 +6,7 @@
 | **Owner** | `api-architect` (API & Data Contract Architect) |
 | **Governing design** | `tick-sync-engine.md` (architecture spec, ADR `dec-20260819-fc8319`) |
 | **Date** | 2026-08-19 |
-| **Applies to** | `njira_fx_api` (Django 5.2 + DRF, Python 3.12) |
+| **Applies to** | `njira_markets` (Django 5.2 + DRF, Python 3.12) |
 | **Consumers** | `backend-dev`, `tech-lead`, `database-engineer`, `async-engineer`, `qa-engineer`, `frontend-architect`, `state-engineer`, `documentation-writer` |
 
 > This document is the **api-architect deliverable** for the tick-sync ADR
@@ -904,4 +904,4 @@ none breaking):
 
 ## CHANGED FILES
 
-- `njira_fx_api/docs/architecture/tick-sync-contracts.md` — created (this contract document)
+- `njira_markets/docs/architecture/tick-sync-contracts.md` — created (this contract document)

@@ -203,7 +203,7 @@ def get_credentials() -> dict:
 
 
 def _default_env_path() -> Optional[Path]:
-    """Locate the project .env (njira_fx_api/.env); None if absent."""
+    """Locate the project .env (njira_markets/.env); None if absent."""
     override = os.environ.get("PEPPERSTONE_ENV_PATH", "").strip()
     if override:
         return Path(override)

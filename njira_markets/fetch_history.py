@@ -10,7 +10,7 @@ Usage:
     OUT    : output csv path
 
 Requires Pepperstone env vars (source the project .env first) and runs from
-the njira_fx_api root under myvenv:
+the njira_markets root under myvenv:
   set -a && source .env && set +a && ./myvenv/bin/python fetch_history.py ...
 """
 from __future__ import annotations

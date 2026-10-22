@@ -39,7 +39,7 @@ graphify-out/
 PDF/SNR Malaysia.pdf
 
 # generated signal cards (runtime output, not source)
-njira_fx_api/signals/*/
+njira_markets/signals/*/
 
 .playwright-mcp/
 DISK_REPORT_server_indemw_tech.docx
