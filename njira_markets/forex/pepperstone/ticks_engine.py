@@ -477,9 +477,8 @@ class TicksEngine:
     # ClickHouse sink (non-fatal)
     # ------------------------------------------------------------------
     def _setup_clickhouse(self) -> None:
-        # Memory-only mode: ClickHouse disabled (fix later). BatchWriter
-        # already skips persistence when client is None; Pusher + HotCache
-        # keep working untouched.
+        # Unreachable ClickHouse leaves the client None; every persist path
+        # already guards on that, so Pusher + HotCache keep working.
         try:
             from forex.clickhouse.connection import get_clickhouse_client
 
@@ -490,7 +489,6 @@ class TicksEngine:
                 "HTTP fallback): %s",
                 exc,
             )
-        self._ch_client = None
 
     # ------------------------------------------------------------------
     # Startup continuity (Phase 3 §48 — historical -> live gap backfill)

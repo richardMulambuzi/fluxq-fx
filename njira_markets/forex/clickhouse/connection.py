@@ -100,20 +100,55 @@ def _ensure_database_exists(client) -> None:
         )
 
 
-# ClickHouse disabled — memory-only mode (fix later). get_clickhouse_client
-# stays importable but never attempts a connection (no DNS, no secrets).
-_ch_disabled_logged = False
+def _new_client(database: str):
+    """Open a ClickHouse HTTP client. Raises when the server is unreachable."""
+    return clickhouse_connect.get_client(
+        host=CLICKHOUSE_HOST,
+        port=CLICKHOUSE_PORT,
+        username=CLICKHOUSE_USER,
+        password=os.environ.get("CLICKHOUSE_PASSWORD", ""),
+        database=database,
+        secure=CLICKHOUSE_SECURE,
+        connect_timeout=CLICKHOUSE_CONNECT_TIMEOUT,
+        # One client is shared across the engine's tick, candle and signal
+        # threads; a generated session_id makes that raise "concurrent
+        # queries within the same session".
+        autogenerate_session_id=False,
+    )
 
 
 def get_clickhouse_client():
     """
-    Disabled stub: always returns None (memory-only mode).
+    Return this thread's ClickHouse client, or ``None`` when unreachable.
 
-    Logs once; never touches the network so imports/boot cannot trigger
-    DNS resolution (e.g. indemw.tech NameResolutionError).
+    Connecting to the target database would fail on a fresh server, so the
+    client opens against ``default`` first, ensures the database exists, then
+    switches to it. Failures are logged once per call and degrade to ``None``
+    so the API keeps serving rather than returning 500.
     """
-    global _ch_disabled_logged
-    if not _ch_disabled_logged:
-        _ch_disabled_logged = True
-        logger.warning("ClickHouse disabled — running memory-only (no connection).")
-    return None
+    global _clickhouse_client, _db_ensured
+    if not isinstance(_clickhouse_client, threading.local):
+        _clickhouse_client = threading.local()
+    client = getattr(_clickhouse_client, "client", None)
+    if client is not None:
+        return client
+
+    try:
+        client = _new_client("default")
+    except Exception as exc:  # noqa: BLE001 so boot survives a dead DB
+        logger.warning(
+            "ClickHouse unavailable at %s:%s: %s",
+            CLICKHOUSE_HOST,
+            CLICKHOUSE_PORT,
+            exc,
+        )
+        return None
+
+    if not _db_ensured:
+        with _db_lock:
+            if not _db_ensured:
+                _ensure_database_exists(client)
+                _db_ensured = True
+    client.database = CLICKHOUSE_DATABASE
+    _clickhouse_client.client = client
+    return client

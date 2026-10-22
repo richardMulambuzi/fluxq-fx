@@ -699,6 +699,9 @@ def insert_fvg_batch(client, fvgs: list[dict]) -> None:
     normalized = []
     for f in fvgs:
         ft = f.get("formation_time")
+        if isinstance(ft, str):
+            # to_dict() may hand over an ISO string; the driver needs datetime.
+            ft = datetime.fromisoformat(ft)
         if hasattr(ft, "isoformat"):
             ft = ft.replace(tzinfo=timezone.utc) if ft.tzinfo is None else ft
         normalized.append((
