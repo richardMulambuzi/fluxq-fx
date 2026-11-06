@@ -116,7 +116,7 @@ SIGNALS_LIVE_LIMIT = 50
 SIGNALS_HISTORY_DEFAULT = 50
 SIGNALS_HISTORY_MAX = 1000
 
-# ClickHouse signals table — v2 is the only signals store.
+# ClickHouse signals table - v2 is the only signals store.
 SIGNALS_V2_TABLE = os.environ.get(
     "CLICKHOUSE_SIGNALS_V2_TABLE", "njra_markets.trading_signals_v2"
 )
@@ -135,7 +135,7 @@ def _safe_client():
     """
     try:
         return get_clickhouse_client()
-    except Exception as exc:  # noqa: BLE001 — best-effort, degrade gracefully
+    except Exception as exc:  # noqa: BLE001 - best-effort, degrade gracefully
         logger.warning("ClickHouse client unavailable: %s", exc)
         return None
 
@@ -169,7 +169,7 @@ def _fetch_ohlc(client, symbol: str, minutes: int, limit: int) -> list[dict]:
         result = client.query(
             sql, parameters={"tf": minutes, "sym": symbol, "lim": limit}
         )
-    except Exception as exc:  # noqa: BLE001 — best-effort read, never crash
+    except Exception as exc:  # noqa: BLE001 - best-effort read, never crash
         logger.warning("Could not read OHLC candles for %s: %s", symbol, exc)
         return []
     candles: list[dict] = []
@@ -190,32 +190,52 @@ def _fetch_ohlc(client, symbol: str, minutes: int, limit: int) -> list[dict]:
 def _fetch_signals(client, limit: int) -> list[dict]:
     """
     Read the most recent ``limit`` rows from the v2 signals table.
-    No legacy fallback — v2 is the only signals store.
+    No legacy fallback - v2 is the only signals store.
     Returns ``[]`` when the table is missing/empty or the query fails.
     """
     sql = (
         "SELECT signal_id, symbol, direction, state, created_at, "
-        "entry, stop_loss, take_profit, strategy "
+        "entry, stop_loss, take_profit, strategy, confidence_score, "
+        "confidence_evidence, explanation, timeframe, market_regime, risk_reward_ratio "
         f"FROM {SIGNALS_V2_TABLE} "
         "ORDER BY created_at DESC "
         "LIMIT {lim:UInt32}"
     )
     try:
         result = client.query(sql, parameters={"lim": limit})
-    except Exception as exc:  # noqa: BLE001 — best-effort read, never crash
+    except Exception as exc:  # noqa: BLE001 - best-effort read, never crash
         logger.warning("Could not read signals from %s: %s", SIGNALS_V2_TABLE, exc)
         return []
     signals: list[dict] = []
     for row in result.result_set:
+        stamp = row[4].isoformat() if hasattr(row[4], "isoformat") else str(row[4])
         signals.append(
             {
-                "timestamp": row[4].isoformat() if hasattr(row[4], "isoformat") else str(row[4]),
+                # Canonical names first: the console reads symbol/direction/time,
+                # and the legacy pair/signal/timestamp keys are kept for the
+                # older consumers that still ask for them.
+                "symbol": row[1],
+                "direction": row[2],
+                "state": row[3],
+                "time": stamp,
+                "confidence": float(row[9]) if row[9] is not None else None,
+                "signal_id": row[0],
+                "timestamp": stamp,
                 "pair": row[1],
                 "signal": row[2],
                 "entry": float(row[5]) if row[5] is not None else None,
                 "stop_loss": float(row[6]) if row[6] is not None else None,
                 "take_profit": float(row[7]) if row[7] is not None else None,
                 "strategy": row[8] or "",
+                "confidence_score": float(row[9]) if row[9] is not None else None,
+                "confidence_evidence": row[10],
+                "explanation": row[11] or "",
+                "timeframe": row[12] or "",
+                "market_regime": row[13] or "",
+                "risk_reward_ratio": (float(row[14]) if row[14] is not None else None),
+                "entry_zone_low": None,
+                "entry_zone_high": None,
+                "created_at": stamp,
             }
         )
     return signals
@@ -223,34 +243,55 @@ def _fetch_signals(client, limit: int) -> list[dict]:
 
 def _fetch_strategy_performance(client) -> list[dict]:
     """
-    Group signals by strategy and count them. Wins/losses are reported as 0
-    because the signals table carries no outcome column (honest zeros only).
-    No legacy fallback — v2 is the only signals store.
+    Count signals per individual strategy name. ``trading_signals_v2.strategy``
+    is a comma-joined list, so the split happens here rather than in SQL.
+    No legacy fallback - v2 is the only signals store.
     Returns ``[]`` when there are no signals or the query fails.
     """
     sql = (
-        "SELECT strategy, count() AS cnt "
-        f"FROM {SIGNALS_V2_TABLE} "
-        "GROUP BY strategy "
-        "ORDER BY cnt DESC"
+        "SELECT strategy, symbol, direction "
+        f"FROM {SIGNALS_V2_TABLE}"
     )
     try:
         result = client.query(sql)
-    except Exception as exc:  # noqa: BLE001 — best-effort read, never crash
+    except Exception as exc:  # noqa: BLE001 - best-effort read, never crash
         logger.warning(
             "Could not read strategy performance from %s: %s", SIGNALS_V2_TABLE, exc
         )
         return []
-    strategies: list[dict] = []
-    for strategy, cnt in result.result_set:
-        strategies.append(
-            {
-                "strategy": strategy,
-                "signals": int(cnt),
-                "wins": 0,
-                "losses": 0,
-            }
-        )
+
+    # ``strategy`` is a comma-joined list of every strategy that fired for a
+    # signal, so grouping in SQL counts permutations instead of strategies.
+    # Split first, then count the real names.
+    counts: dict[str, dict] = {}
+    for joined, symbol, direction in result.result_set:
+        for name in str(joined or "").split(","):
+            name = name.strip()
+            if not name:
+                continue
+            bucket = counts.setdefault(
+                name, {"strategy": name, "signals": 0, "symbols": set(), "buy": 0, "sell": 0}
+            )
+            bucket["signals"] += 1
+            if symbol:
+                bucket["symbols"].add(symbol)
+            side = str(direction or "").upper()
+            if side == "BUY":
+                bucket["buy"] += 1
+            elif side == "SELL":
+                bucket["sell"] += 1
+
+    strategies = [
+        {
+            "strategy": b["strategy"],
+            "signals": b["signals"],
+            "symbols": len(b["symbols"]),
+            "buy": b["buy"],
+            "sell": b["sell"],
+        }
+        for b in counts.values()
+    ]
+    strategies.sort(key=lambda s: (-s["signals"], s["strategy"]))
     return strategies
 
 
@@ -554,7 +595,7 @@ def strategies_performance(request):
     """
     GET /api/strategies/performance/
 
-    Per-strategy signal counts with honest wins/losses (0 — the signals table
+    Per-strategy signal counts with honest wins/losses (0 - the signals table
     has no outcome column). No signals -> ``{"strategies": []}``.
     """
     client = _safe_client()
@@ -606,7 +647,7 @@ def realtime_test(request):
 # ---------------------------------------------------------------------------
 # Chart drawings (TradingView-style annotations, persisted per symbol)
 # ---------------------------------------------------------------------------
-# ponytail: global per-symbol drawings (no user scoping) — this deployment is
+# ponytail: global per-symbol drawings (no user scoping) - this deployment is
 # single-tenant; add a FK to the user when multi-user workspaces are needed.
 
 _DRAWING_KINDS = {ChartDrawing.KIND_TREND, ChartDrawing.KIND_RECT}
@@ -705,7 +746,8 @@ def market_candles_v2(request):
     raw = get_candles_from_ch(client, symbol, _TIMEFRAME_SECONDS[timeframe], limit) if client else []
     candles = [
         {"time": int(c["open_time"].timestamp()), "open": c["open"],
-         "high": c["high"], "low": c["low"], "close": c["close"]}
+         "high": c["high"], "low": c["low"], "close": c["close"],
+         "volume": c.get("volume_ticks", 0)}
         for c in raw
     ]
 
@@ -740,6 +782,493 @@ def signals_live_v2(request):
         signals = get_signals_v2(client, symbol, limit)
 
     return Response({"signals": signals}, status=200)
+
+
+# ---------------------------------------------------------------------------
+# Strategy detail - precise, engine-derived "how it works" steps.
+# ---------------------------------------------------------------------------
+# Every step below is a faithful, condensed rendering of the real logic in
+# ``forex/analysis/signal_engine.py`` and the strategy adapters. Nothing here
+# is fabricated: thresholds, offsets, gate names and evaluation order mirror
+# the engine so the console shows the *actual* decision path, not a paraphrase.
+# Dynamic live counts come from ClickHouse (trading_signals_v2) via
+# ``_fetch_strategy_performance`` so "how it works" stays grounded in what's
+# actually firing live.
+
+_STRATEGY_SPECS: dict[str, dict] = {
+    "malysian": {
+        "name": "Malaysian SNR",
+        "description": (
+            "Top-down support/resistance (SNR) strategy across 4H (decision) and "
+            "15M (verification). Detects fresh SNRs, validates rejection at N+3, "
+            "checks book step-2 (MISS), then requires a 15M engulfing + breakout "
+            "and a retest before entering. Storyline (weekly vs daily) and session "
+            "gates run before any draft is scored."
+        ),
+        "analyzers": ["snr", "breakout", "marriage", "engulfing", "flip", "qml", "confluence"],
+        "min_confidence": 60.0,
+        "min_rr": 1.5,
+        "max_rr": 3.0,
+        "preconditions": [
+            "4H candles available (≥8 bars) and 15M candles available (≥8 bars)",
+            "HTF bias computed (4H EMA50 over last 50 closes)",
+            "Storyline gate allows the setup side (weekly vs daily)",
+            "Entry time inside a home trading session",
+        ],
+        "confirmations": [
+            "Tradable SNR trendline (fresh support or resistance)",
+            "15M engulfing candle touching the HTF line within the rejection window",
+            "15M breakout close beyond the zone",
+            "15M retest wick into the zone + close back beyond",
+        ],
+        "invalidations": [
+            "Body-first touch of the level (rule 2)",
+            "Rule-3 failure: candle after rejection closes beyond the level",
+            "Not MISS-fresh (book validation dropped)",
+            "Stale setup: 15M open time beyond SNR_STALE_BARS",
+        ],
+        "steps": [
+            {
+                "id": "snr-1",
+                "title": "Compute HTF bias",
+                "condition": "4H EMA50 over last 50 closes",
+                "threshold": "pct=(close−EMA50)/EMA50 > +0.002 → BUY; < −0.002 → SELL; else neutral",
+                "note": "Sets the directional filter for every downstream draft.",
+            },
+            {
+                "id": "snr-2",
+                "title": "Detect tradable SNR trendlines",
+                "condition": "Scan last SNR_LEVEL_SCAN candles backward for support/resistance anchors",
+                "threshold": "Resistance: bullish close then bearish close off the same level; support is the mirror. GAP SNRs never connect to trendlines.",
+                "note": "Only FRESH (untouched since formation) levels are tradable.",
+            },
+            {
+                "id": "snr-3",
+                "title": "Storyline gate",
+                "condition": "weekly vs daily storyline alignment",
+                "threshold": "Blocks setups that flip against the change-of-storyline",
+                "note": "A change-of-storyline setup is rejected before scoring.",
+            },
+            {
+                "id": "snr-4",
+                "title": "Session gate",
+                "condition": "entry_time inside home trading session",
+                "threshold": "London+NewYork default; Tokyo+Sydney for AUDJPY",
+                "note": "Outside-session drafts are dropped (session_dropped).",
+            },
+            {
+                "id": "snr-5",
+                "title": "Book validation (Step 2 of the book)",
+                "condition": "validation at index + SNR_BOOK_VALIDATION_OFFSET (c+2)",
+                "threshold": "BUY: low≤price and close>price; SELL: high≥price and close<price - strict, no tolerance. Must be MISS-fresh.",
+                "note": "_snr_book_gate hard-filters: validation_dropped / body_first_dropped / rule3_dropped.",
+            },
+            {
+                "id": "snr-6",
+                "title": "Build per-analyzer drafts",
+                "condition": "Run all enabled Malaysian analyzers on (4H, 15M)",
+                "threshold": "snr_book, snr_engine (15M confirmation), engulfing (H4 gap), marriage (2 SNR levels), breakout, flip (RBS), qml (H&S peak), confluence (2-3 points)",
+                "note": "Each draft carries entry / stop / take-profit / confidence / evidence.",
+            },
+            {
+                "id": "snr-7",
+                "title": "Apply strength & risk:reward",
+                "condition": "strength=(confidence−BASE)/50 clamped 0-1",
+                "threshold": "RR per analyzer bucket {snr:PULLBACK, engulfing:REVERSAL, marriage:TREND_CONTINUATION, breakout/flip/confluence:BREAKOUT, qml:REVERSAL}, clamped [SNR_MIN_RR, SNR_MAX_RR] = [1.5, 3.0], capped by nearest structural swing",
+                "note": "TP = entry ± risk×RR; reachability P≈risk/(risk+reward) must exceed 0.3 else reward is reduced.",
+            },
+            {
+                "id": "snr-8",
+                "title": "Polish + confluence gate",
+                "condition": "apply_min_confidence=False for SNR (noise_floor only)",
+                "threshold": "DROP→polish_dropped; HOLD→quality-gate/contradiction waiting; PASS→confluence_gate score_signal must meet confluence_required",
+                "note": "Confluence gate can drop (confluence_dropped) or pass (confluence_passed).",
+            },
+            {
+                "id": "snr-9",
+                "title": "Finalize entry / SL / TP",
+                "condition": "Entry = next bar open after retest",
+                "threshold": "SL = structural swing floored to SNR_MIN_STOP_PIPS; TP = next fresh SNR level beyond entry",
+                "note": "One entry per (direction, round(entry_time)); superseded fingerprints are retired.",
+            },
+        ],
+    },
+    "Moving_averages": {
+        "name": "Moving Averages (MTF)",
+        "description": (
+            "Multi-timeframe trend alignment. Checks market alignment with score "
+            "across timeframes; if direction is HOLD/None there is no signal. Entry "
+            "is the last 1H close with a fixed 0.3% stop and 0.6% take-profit (2:1 "
+            "R:R). Polish runs with apply_min_confidence=True so only strong setups "
+            "pass."
+        ),
+        "analyzers": ["moving_averages"],
+        "min_confidence": 60.0,
+        "min_rr": 2.0,
+        "max_rr": 2.0,
+        "preconditions": [
+            "1H candles available for multi-timeframe alignment",
+            "check_market_alignment_with_score returns a non-HOLD direction",
+        ],
+        "confirmations": [
+            "TF bias map agrees on BUY or SELL",
+            "Polish passes apply_min_confidence=True",
+        ],
+        "invalidations": [
+            "Alignment returns HOLD or None → no signal",
+            "Polish drops the setup below min_confidence",
+        ],
+        "steps": [
+            {
+                "id": "mtf-1",
+                "title": "Multi-timeframe market alignment",
+                "condition": "check_market_alignment_with_score(symbol, candles)",
+                "threshold": "direction ∈ {BUY, SELL}; HOLD or None yields no signal",
+                "note": "_analyze_mtf gates everything on a confirmed MTF direction.",
+            },
+            {
+                "id": "mtf-2",
+                "title": "Set entry / SL / TP",
+                "condition": "Entry = last 1H close",
+                "threshold": "SL = entry ±0.3% (sl_pip = entry×0.003); TP = entry ±0.6% → fixed 2:1 R:R",
+                "note": "Mirrored for SELL (sl above, tp below).",
+            },
+            {
+                "id": "mtf-3",
+                "title": "Polish (strict)",
+                "condition": "apply_min_confidence=True",
+                "threshold": "DROP → no signal; HOLD → quality-gate waiting; PASS → dedup via find_active_setup",
+                "note": "Stricter than Malaysian; weak setups never reach CONFIRMED.",
+            },
+            {
+                "id": "mtf-4",
+                "title": "Contradiction gate",
+                "condition": "WAIT setups re-checked against fresh state",
+                "threshold": "TRADE → CONFIRMED; INVALIDATE → INVALIDATED; WAIT stays held",
+                "note": "_re_evaluate_waiting runs on every close.",
+            },
+        ],
+    },
+    "order_block": {
+        "name": "Order Block",
+        "description": (
+            "Reads active order blocks from context (VALID / PARTIALLY_MITIGATED "
+            "with quality_score). Direction comes from the latest active OB. Two "
+            "branches: counter-trend fade when price extends beyond the zone with a "
+            "rejection candle, and continuation when price recently touched the zone "
+            "with bullish/bearish confirmation (displacement, wick, or MSS)."
+        ),
+        "analyzers": ["order_block"],
+        "min_confidence": 22.0,
+        "min_rr": 1.0,
+        "max_rr": 3.0,
+        "preconditions": [
+            "context.order_blocks populated for the symbol/timeframe",
+            "At least one active OB (VALID or PARTIALLY_MITIGATED)",
+        ],
+        "confirmations": [
+            "Latest active OB direction (BULLISH_OB / BEARISH_OB)",
+            "Continuation: recent zone touch + bullish/bearish confirmation",
+            "Fade: price beyond zone + rejection candle",
+        ],
+        "invalidations": [
+            "No active OB → inactive",
+            "OB state MITIGATED / INVALIDATED / EXPIRED",
+        ],
+        "steps": [
+            {
+                "id": "ob-1",
+                "title": "Load active order blocks",
+                "condition": "context.order_blocks for symbol",
+                "threshold": "Keep only VALID / PARTIALLY_MITIGATED; reset missing TFs to prevent zone leakage",
+                "note": "One engine per timeframe shared across symbols.",
+            },
+            {
+                "id": "ob-2",
+                "title": "Pick latest active OB",
+                "condition": "Read direction, quality_score, high / low",
+                "threshold": "Direction = latest active OB; nearby if price inside zone; confidence = quality_score",
+                "note": "candidate_setup carries entry_zone_low / entry_zone_high.",
+            },
+            {
+                "id": "ob-3",
+                "title": "Branch: continuation vs fade",
+                "condition": "Check recent zone touch + confirmation OR price beyond zone + rejection candle",
+                "threshold": "Confirmation = displacement (range ≥ avg×1.2 closed in direction) OR wick beyond OB close back beyond OR MSS_BULLISH/BEARISH",
+                "note": "Continuation is trend-following; fade is counter-trend (capped at ~35 confidence, RISKY).",
+            },
+            {
+                "id": "ob-4",
+                "title": "Set entry / SL / TP",
+                "condition": "Continuation: entry = mid OB zone; SL = zone opposite; TP = max swing 60 / min swing 60 vs OB ±1.5×zone",
+                "threshold": "Fade: SL = swing 30 high/low ±zone×0.1; TP = just beyond OB high/low +zone×0.08",
+                "note": "_ob_continuation_signal vs _ob_fade_signal.",
+            },
+        ],
+    },
+    "fvg": {
+        "name": "Fair Value Gap",
+        "description": (
+            "Reads active FVGs from context (direction, status, lower/upper_boundary, "
+            "filled_percentage). The latest FVG sets the bias; price inside the gap "
+            "means in-FVG. Confidence scales with how unfilled the gap is."
+        ),
+        "analyzers": ["fvg"],
+        "min_confidence": 40.0,
+        "min_rr": 1.5,
+        "max_rr": 2.5,
+        "preconditions": [
+            "context.fvgs populated for the symbol/timeframe",
+            "At least one active (unfilled) FVG",
+        ],
+        "confirmations": [
+            "Latest FVG direction",
+            "Price inside the FVG boundaries (in_fvg)",
+        ],
+        "invalidations": [
+            "FVG filled (filled_percentage → 100)",
+            "No active FVG → inactive",
+        ],
+        "steps": [
+            {
+                "id": "fvg-1",
+                "title": "Load active FVGs",
+                "condition": "context.fvgs for symbol",
+                "threshold": "Read direction, status, lower_boundary / upper_boundary, filled_percentage",
+                "note": "Latest FVG wins.",
+            },
+            {
+                "id": "fvg-2",
+                "title": "Test in-FVG",
+                "condition": "price inside lower..upper boundary",
+                "threshold": "in_fvg = True → bias = FVG direction",
+                "note": "Outside the gap → no trade.",
+            },
+            {
+                "id": "fvg-3",
+                "title": "Score confidence",
+                "condition": "confidence = (1 − filled_percentage) × 100",
+                "threshold": "Fresher (less filled) gaps score higher",
+                "note": "Entry zone = FVG boundaries.",
+            },
+        ],
+    },
+    "liquidity": {
+        "name": "Liquidity Sweep",
+        "description": (
+            "Reads liquidity sweeps from context (pool_type, price, state SWEPT). "
+            "LOW-side pools flip to BULLISH bias; HIGH-side pools flip to BEARISH. "
+            "Nominal confidence 50 - a sweep alone is a setup hint, not a full plan."
+        ),
+        "analyzers": ["liquidity"],
+        "min_confidence": 50.0,
+        "min_rr": 1.0,
+        "max_rr": 2.0,
+        "preconditions": [
+            "context.liquidity_sweeps populated",
+            "At least one sweep in state SWEPT",
+        ],
+        "confirmations": [
+            "LOW pool (EQUAL_LOW, SWING_LOW, PDL, PWL, SESSION_LOW, RANGE_LOW) → BULLISH",
+            "HIGH pool (EQUAL_HIGH, SWING_HIGH, PDH, PWH, SESSION_HIGH, RANGE_HIGH) → BEARISH",
+        ],
+        "invalidations": [
+            "Sweep state not SWEPT",
+            "No liquidity pool context → inactive",
+        ],
+        "steps": [
+            {
+                "id": "liq-1",
+                "title": "Load liquidity sweeps",
+                "condition": "context.liquidity_sweeps for symbol",
+                "threshold": "Read pool_type, price, state",
+                "note": "Only SWEPT pools are actionable.",
+            },
+            {
+                "id": "liq-2",
+                "title": "Map pool to direction",
+                "condition": "LOW pools → BULLISH; HIGH pools → BEARISH",
+                "threshold": "Nominal confidence 50",
+                "note": "Confirmation still required from price action before entry.",
+            },
+        ],
+    },
+    "structure": {
+        "name": "Market Structure",
+        "description": (
+            "Reads market structure / trend context (bull/bear/sideways) via "
+            "_bias_to_direction. Optional volatility-regime confirmation. An opposite "
+            "bias in multi-timeframe context (CHoCH) invalidates the setup."
+        ),
+        "analyzers": ["structure"],
+        "min_confidence": 40.0,
+        "min_rr": 1.5,
+        "max_rr": 2.5,
+        "preconditions": [
+            "context.structure_state or market_structure / trend available",
+        ],
+        "confirmations": [
+            "trend_strength × 100 = confidence",
+            "volatility_regime confirmation (optional)",
+        ],
+        "invalidations": [
+            "Opposite bias in multi_timeframe_context (CHoCH)",
+            "Sideways/neutral trend",
+        ],
+        "steps": [
+            {
+                "id": "str-1",
+                "title": "Read trend context",
+                "condition": "context.structure_state / market_structure / trend",
+                "threshold": "_bias_to_direction: bull/buy → BULLISH; bear/sell → BEARISH",
+                "note": "Sideways → no direction.",
+            },
+            {
+                "id": "str-2",
+                "title": "Confirm with volatility regime",
+                "condition": "Optional volatility_regime check",
+                "threshold": "Regime must not contradict the bias",
+                "note": "Confidence = trend_strength × 100.",
+            },
+            {
+                "id": "str-3",
+                "title": "Invalidation (CHoCH)",
+                "condition": "Opposite bias in multi-timeframe context",
+                "threshold": "Change of character invalidates the setup",
+                "note": "Invalidations only applied when for_signals=True via contradiction engine.",
+            },
+        ],
+    },
+}
+
+# ICT leaf adapters share a generic engine path; describe their real adapter contract.
+_ICT_SPECS_COMMON = {
+    "preconditions": [
+        "context (structure/liquidity/OB/FVG/POC) populated for the symbol/timeframe",
+        "Price = last close; avg_range = 14-candle average; ATR fallback = price×0.001",
+    ],
+    "confirmations": [
+        "ict_is_actionable() returns True for the record",
+        "ict_direction_of() ∈ {BULLISH, BEARISH} (NEUTRAL is skipped)",
+    ],
+    "invalidations": [
+        "Record not actionable → skipped",
+        "Direction NEUTRAL → no signal",
+        "Engine exceptions are swallowed (debug log only)",
+    ],
+    "steps": [
+        {
+            "id": "ict-1",
+            "title": "Load ICT records",
+            "condition": "strategy._records(symbol, engine) for the mode's timeframe",
+            "threshold": "One record per detected ICT setup",
+            "note": "Candles fetched from cache at tf_seconds for the symbol.",
+        },
+        {
+            "id": "ict-2",
+            "title": "Filter actionable",
+            "condition": "ict_is_actionable(record)",
+            "threshold": "Non-actionable records are skipped",
+            "note": "Generic adapter for every ict_* strategy.",
+        },
+        {
+            "id": "ict-3",
+            "title": "Direction + levels",
+            "condition": "ict_direction_of(record)",
+            "threshold": "entry/sl from record levels/stop; else zone mid ±band×0.5; else price±ATR×1.5",
+            "note": "TP from record target; else entry±risk×2.",
+        },
+        {
+            "id": "ict-4",
+            "title": "Score + emit",
+            "condition": "confidence = ict_confidence_of(record)",
+            "threshold": "signal_id = f\"{symbol}-{mode}-{epoch}\"; evidence carries combo + payload",
+            "note": "Direct signal (no lifecycle); failures swallowed at debug level.",
+        },
+    ],
+}
+
+_ICT_NAMES = [
+    "ict_breaker_reversal", "ict_fvg_entry", "ict_mitigation",
+    "ict_order_block_retest", "ict_premium_discount", "ict_premium_discount_entry",
+]
+
+
+def _live_counts(client) -> dict[str, dict]:
+    """Best-effort live counts per strategy name from trading_signals_v2."""
+    counts: dict[str, dict] = {}
+    if not client:
+        return counts
+    try:
+        rows = client.query(
+            f"SELECT strategy, symbol, direction FROM {SIGNALS_V2_TABLE}"
+        ).result_set
+    except Exception:  # noqa: BLE001 - degrade to empty
+        return counts
+    for joined, symbol, direction in rows:
+        for name in str(joined or "").split(","):
+            name = name.strip()
+            if not name:
+                continue
+            b = counts.setdefault(name, {"signals": 0, "buy": 0, "sell": 0})
+            b["signals"] += 1
+            side = str(direction or "").upper()
+            if side == "BUY":
+                b["buy"] += 1
+            elif side == "SELL":
+                b["sell"] += 1
+    return counts
+
+
+def _spec_for(name: str) -> dict:
+    """Return the step spec for a strategy name.
+
+    Detailed specs live in ``_STRATEGY_SPECS``; every other registered strategy
+    (e.g. ``smc``, any ICT variant) gets a generic engine-adapter spec so the
+    console never 404s on a live strategy name.
+    """
+    key = name.strip().lower()
+    if key in _STRATEGY_SPECS:
+        return _STRATEGY_SPECS[key]
+    # Generic ICT / engine adapter for any other registered strategy name.
+    return {
+        "name": name,
+        "description": (
+            "Engine adapter for the %s strategy. Evaluates its records per "
+            "timeframe, filters actionable setups, reads direction/levels from "
+            "each record, and emits a direct signal with combo + payload evidence."
+        ) % name,
+        "analyzers": [name],
+        "min_confidence": 40.0,
+        "min_rr": 1.0,
+        "max_rr": 2.0,
+    } | _ICT_SPECS_COMMON
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def strategies_detail(request):
+    """
+    GET /api/strategies/detail/?strategy=<name>/
+
+    Returns the precise, engine-derived "how this strategy works" steps for one
+    strategy, merged with live signal counts from ClickHouse.
+
+    Contract:
+      {"name","description","analyzers","min_confidence","min_rr","max_rr",
+       "preconditions","confirmations","invalidations","steps":[...],
+       "live":{"signals","buy","sell"}}
+    """
+    name = request.query_params.get("strategy", "")
+    if not name:
+        return Response({"error": "strategy query param required"}, status=400)
+
+    spec = _spec_for(name)
+
+    client = _safe_client()
+    live = _live_counts(client).get(name, {"signals": 0, "buy": 0, "sell": 0})
+
+    return Response({"live": live, **spec}, status=200)
 
 
 @api_view(["GET"])

@@ -48,7 +48,7 @@ from forex.ticks_views import chart_data
 from forex.ticks_views import mtf_status
 from forex.ticks_views import place_trade
 
-# dashboard market-data API (read-only, AllowAny) — DASHBOARD-API-CONTRACT
+# dashboard market-data API (read-only, AllowAny) - DASHBOARD-API-CONTRACT
 from forex.market_api.views import (
     market_candles,
     chart_drawings,
@@ -56,6 +56,7 @@ from forex.market_api.views import (
     signals_live,
     signals_history,
     strategies_performance,
+    strategies_detail,
     symbols_config,
     realtime_test,
     market_candles_v2,
@@ -63,7 +64,7 @@ from forex.market_api.views import (
     signals_snr,
 )
 
-# volume profile API (read-only, AllowAny) — backend-dev
+# volume profile API (read-only, AllowAny) - backend-dev
 from forex.market_api.volume_profile_views import (
     volume_profile_current,
     volume_profile_confluence,
@@ -72,14 +73,27 @@ from forex.market_api.volume_profile_views import (
     volume_profile_historical,
 )
 
-# broker abstraction layer — provider-independent API endpoints (backend-dev)
+# broker abstraction layer - provider-independent API endpoints (backend-dev)
 from forex.broker.urls import urlpatterns as broker_urlpatterns
 
-# tick synchronization engine — /api/sync/* endpoints (contracts §7, T7)
+# tick synchronization engine - /api/sync/* endpoints (contracts §7, T7)
 from forex.sync.urls import urlpatterns as sync_urlpatterns
 
-# open health-check endpoint (AllowAny, no JWT) — backend-dev
+# open health-check endpoint (AllowAny, no JWT) - backend-dev
 from forex.health import HealthCheckView
+from forex.retention.views import (
+    api_retention_audit,
+    api_retention_config,
+    api_retention_config_detail,
+    api_retention_health,
+    api_retention_partitions,
+    api_retention_preview,
+    api_retention_run_now,
+    retention_audit_page,
+    retention_detail,
+    retention_health_page,
+    retention_overview,
+)
 
 from forex.dashboard_view import (
     console_markets,
@@ -87,11 +101,12 @@ from forex.dashboard_view import (
     console_strategies,
     console_system,
     dashboard,
+    dashboard_email_toggle,
     dashboard_live,
     dashboard_logout,
 )
 
-# backtest engine (JWT-protected) — backend-dev
+# backtest engine (JWT-protected) - backend-dev
 from forex.backtest.views import (
     backtest_upload,
     backtest_upload_stream,
@@ -106,7 +121,7 @@ urlpatterns = [
 
     path('admin/', admin.site.urls),
 
-    # auth (JWT) — open endpoints
+    # auth (JWT) - open endpoints
     path('auth/', include('auth_app.urls')),
 
     path('notifications/', include('notifications.routes')),   
@@ -148,19 +163,20 @@ urlpatterns = [
     path('optimise/', optimize_signal_view, name='optimise' ),
     path('optimalTime/',  optimalTradeTime, name='optimalTime' ),
 
-    # pepperstone pipeline — JWT-protected (global IsAuthenticated default)
+    # pepperstone pipeline - JWT-protected (global IsAuthenticated default)
     path('api/ticks/', ingest_tick, name='api-ticks'),
     path('api/chart-data/', chart_data, name='api-chart-data'),
     path('api/mtf-status/', mtf_status, name='api-mtf-status'),
     path('api/trade/', place_trade, name='api-trade'),
 
-    # dashboard market-data API (DASHBOARD-API-CONTRACT) — read-only, AllowAny
+    # dashboard market-data API (DASHBOARD-API-CONTRACT) - read-only, AllowAny
     path('api/market/candles/', market_candles, name='api-market-candles'),
     path('api/chart-drawings/', chart_drawings, name='api-chart-drawings'),
     path('api/market/analyze/<str:symbol>/', market_analyze, name='api-market-analyze'),
     path('api/signals/live/', signals_live, name='api-signals-live'),
     path('api/signals/history/', signals_history, name='api-signals-history'),
     path('api/strategies/performance/', strategies_performance, name='api-strategies-performance'),
+    path('api/strategies/detail/', strategies_detail, name='api-strategies-detail'),
 
     # trading symbol/asset config + realtime (Pusher) debug endpoint
     path('api/symbols/', symbols_config, name='api-symbols'),
@@ -178,24 +194,37 @@ urlpatterns = [
     path('api/volume-profile/events/', volume_profile_events, name='api-volume-profile-events'),
     path('api/volume-profile/historical/', volume_profile_historical, name='api-volume-profile-historical'),
 
-    # broker abstraction layer — provider-independent endpoints (all /api/provider/*)
+    # broker abstraction layer - provider-independent endpoints (all /api/provider/*)
     path('', include(broker_urlpatterns)),
 
-    # tick synchronization engine — additive /api/sync/* endpoints (contracts §7)
+    # tick synchronization engine - additive /api/sync/* endpoints (contracts §7)
     path('', include(sync_urlpatterns)),
 
     # open health-check endpoint (AllowAny, no JWT)
     path('api/health/', HealthCheckView.as_view(), name='api-health'),
 
     path('dashboard/', dashboard, name='dashboard'),
+    path('retention/', retention_overview, name='retention-overview'),
+    path('retention/<str:table>/', retention_detail, name='retention-detail'),
+    path('retention/audit/', retention_audit_page, name='retention-audit'),
+    path('retention/health/', retention_health_page, name='retention-health'),
+    # retention API
+    path('api/retention/config/', api_retention_config, name='api-retention-config'),
+    path('api/retention/config/<str:table>/', api_retention_config_detail, name='api-retention-config-detail'),
+    path('api/retention/config/<str:table>/preview/', api_retention_preview, name='api-retention-preview'),
+    path('api/retention/audit/', api_retention_audit, name='api-retention-audit'),
+    path('api/retention/health/', api_retention_health, name='api-retention-health'),
+    path('api/retention/partitions/<str:table>/', api_retention_partitions, name='api-retention-partitions'),
+    path('api/retention/run-now/', api_retention_run_now, name='api-retention-run-now'),
     path('dashboard/live/', dashboard_live, name='dashboard-live'),
+    path('dashboard/email/', dashboard_email_toggle, name='dashboard-email'),
     path('dashboard/logout/', dashboard_logout, name='dashboard-logout'),
     path('markets/', console_markets, name='console-markets'),
     path('signals/', console_signals, name='console-signals'),
     path('strategies/', console_strategies, name='console-strategies'),
     path('system/', console_system, name='console-system'),
 
-    # backtest engine (JWT-protected) — backend-dev
+    # backtest engine (JWT-protected) - backend-dev
     path('api/backtest/upload/', backtest_upload, name='api-backtest-upload'),
     path('api/backtest/upload/stream/', backtest_upload_stream, name='api-backtest-upload-stream'),
     path('api/backtest/results/', backtest_results, name='api-backtest-results'),

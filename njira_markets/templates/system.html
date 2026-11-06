@@ -3,7 +3,7 @@
 {% block page_sub %}runtime and health{% endblock %}
 
 {% block body %}
-  <section class="glass banner" id="banner">
+  <section class="banner" id="banner">
     <div class="cell"><span class="k">API</span><span class="big" id="api-state">-</span></div>
     <div class="cell"><span class="k">Reported status</span><span class="big" id="runtime-status">-</span></div>
     <div class="cell"><span class="k">Uptime</span><span class="big n" id="uptime">-</span></div>
@@ -12,7 +12,7 @@
     <div class="bar" id="tick-bar"><i></i></div>
   </section>
 
-  <section class="glass panel">
+  <section class="panel">
     <h2>Tick store <span class="muted">durable SQLite sink</span></h2>
     <table>
       <thead><tr><th>Measure</th><th class="n">Value</th></tr></thead>
@@ -24,7 +24,7 @@
     </table>
   </section>
 
-  <section class="glass panel">
+  <section class="panel">
     <h2>Health counters <span class="muted">api/health</span></h2>
     <table>
       <thead><tr><th>Counter</th><th class="n">Value</th></tr></thead>
@@ -32,7 +32,7 @@
     </table>
   </section>
 
-  <section class="glass panel">
+  <section class="panel">
     <h2>Signal directory <span class="muted" id="cards-meta"></span></h2>
     <table>
       <thead><tr><th>File</th><th class="n">Modified</th><th class="n">Size</th></tr></thead>
@@ -40,7 +40,7 @@
     </table>
   </section>
 
-  <section class="glass panel">
+  <section class="panel">
     <h2>Realtime self test</h2>
     <p class="sub">Asks the API to broadcast a tick on the njira-market channel and reports what it answered.</p>
     <button type="button" class="icon-btn" id="rt-btn">Run</button>
@@ -72,5 +72,6 @@ if (rtBtn) {
 }
 
 refresh();
-setInterval(refresh, 15000);
+njiraSubscribe(refresh);         // push from Pusher
+setInterval(refresh, 60000);    // fallback if the socket drops
 {% endblock %}

@@ -3,40 +3,45 @@
 {% block page_sub %}strategy engine{% endblock %}
 
 {% block body %}
-  <section class="glass banner" id="banner">
-    <div class="cell"><span class="k">Strategies reporting</span><span class="big" id="strategy-count">-</span></div>
-    <div class="cell"><span class="k">History rows</span><span class="big n" id="history-count">-</span></div>
+  <section class="banner" id="banner">
+    <div class="cell"><span class="k">Strategies reporting</span><span class="big n" id="strategy-count">-</span></div>
+    <div class="cell"><span class="k">Live signals</span><span class="big n" id="live-signals">-</span></div>
     <div class="cell"><span class="k">Up stream</span><span class="big n" id="up-stream">-</span></div>
   </section>
 
-  <section class="glass panel">
-    <h2>Strategy performance <span class="muted">api/strategies/performance</span></h2>
-    <p class="sub">Counters live in gunicorn memory, so a restart empties this table until signals evaluate again.</p>
-    <table>
-      <thead><tr><th>Strategy</th><th class="n">Trades</th><th class="n">Win %</th><th class="n">P/L</th></tr></thead>
-      <tbody id="strategies"></tbody>
-    </table>
+  <section class="panel">
+    <h2>Strategy engine <span class="muted">click any card for the step-by-step logic</span></h2>
+    <p class="sub">One card per registered strategy. Live signal counts come from ClickHouse; the step timeline is the real engine logic.</p>
+    <div class="grid" id="strategy-grid">
+      <!-- cards injected by paintStrategies -->
+    </div>
   </section>
 
-  <section class="glass panel">
+  <section class="panel">
     <h2>Signal mix <span class="muted">grouped from signal history</span></h2>
-    <table>
-      <thead><tr><th>Strategy</th><th class="n">Signals</th><th class="n">Buys</th><th class="n">Sells</th><th class="n">Last seen</th></tr></thead>
-      <tbody id="signal-mix"></tbody>
-    </table>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Strategy</th><th class="n">Signals</th><th class="n">Buys</th><th class="n">Sells</th><th class="n">Last seen</th></tr></thead>
+        <tbody id="signal-mix"></tbody>
+      </table>
+    </div>
   </section>
 
-  <section class="glass panel">
+  <section class="panel">
     <h2>Per-symbol trend <span class="muted">api/market/analyze</span></h2>
-    <table>
-      <thead><tr><th>Symbol</th><th class="n">Close</th><th class="n">SMA 20</th><th class="n">SMA 50</th><th>Trend</th></tr></thead>
-      <tbody id="analyze"></tbody>
-    </table>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Symbol</th><th class="n">Close</th><th class="n">SMA 20</th><th class="n">SMA 50</th><th>Trend</th></tr></thead>
+        <tbody id="analyze"></tbody>
+      </table>
+    </div>
   </section>
 {% endblock %}
 
 {% block page_js %}
 var TRACKED = ["EURUSD", "GBPUSD", "XAUUSD", "USDJPY", "NAS100", "US500", "US30", "WTOIL-PERP"];
+var _STRAT_LAST_SIG = null;
+var _STRAT_FIRST = true;
 
 function isBuy(side) {
   return /BUY/i.test(String(side || ""));
@@ -45,12 +50,55 @@ function isBuy(side) {
 function paintStrategies(data) {
   var items = (data && data.strategies) || [];
   text("strategy-count", String(items.length), items.length > 0 ? "ok" : "");
-  rows("strategies", items, function (s) {
-    var trades = s.trades === undefined ? s.total_trades : s.trades;
-    var pnl = s.profit_loss === undefined ? s.pnl : s.profit_loss;
-    var pct = s.win_rate === undefined || s.win_rate === null ? "-" : num(s.win_rate, 1) + "%";
-    return td(s.name || s.strategy || "-") + td(num(trades, 0), "n") + td(pct, "n") + td(num(pnl, 2), "n");
-  }, 4);
+  var grid = document.getElementById("strategy-grid");
+  if (!grid) return;
+  var peak = items.reduce(function (m, s) { return Math.max(m, s.signals || 0); }, 0) || 1;
+
+  // Only rebuild the DOM when the payload actually changes - rebuilding on
+  // every push/30s poll destroys and recreates nodes, which re-triggers the
+  // reveal animation and causes visible flicker.
+  var sig = JSON.stringify(items.map(function (s) {
+    return s.strategy + "|" + s.signals + "|" + s.symbols + "|" + s.buy + "|" + s.sell;
+  }));
+  if (sig === _STRAT_LAST_SIG) return;
+  _STRAT_LAST_SIG = sig;
+
+  var cards = items.map(function (s, i) {
+    var pct = Math.round((s.signals || 0) / peak * 100);
+    var buy = s.buy || 0, sell = s.sell || 0;
+    var total = buy + sell;
+    var sideCls = buy > sell ? "badge-buy" : sell > buy ? "badge-sell" : "badge-neutral";
+    var sideTxt = buy > sell ? "bullish" : sell > buy ? "bearish" : "neutral";
+    var name = esc(s.strategy || "-");
+    var signalCount = num(s.signals || 0);
+    var symbolCount = num(s.symbols || 0);
+    var bs = (buy > 0 || sell > 0) ? (buy + " buy · " + sell + " sell") : "no live signals yet";
+    return (
+      '<article class="strat-card' + (_STRAT_FIRST ? " reveal" : "") + '" data-name="' + esc(name) + '" style="animation-delay:' + (i * 60) + 'ms">'
+      + '<div class="strat-card-body">'
+      + '<div class="strat-card-head">'
+      + '<h3>' + name + '</h3>'
+      + '<div class="rank">' + (i + 1) + '</div>'
+      + '</div>'
+      + '<p class="sub">' + esc(s.strategy ? "live engine · " : "") + signalCount + " signal" + (s.signals !== 1 ? "s" : "") + '</p>'
+      + '<div class="meta">'
+      + '<span class="pill"><span class="n">' + signalCount + "</span> signals</span>"
+      + '<span class="pill"><span class="n">' + symbolCount + "</span> symbols</span>"
+      + '<span class="pill ' + sideCls + '"><span class="v">' + sideTxt + "</span></span>"
+      + '</div>'
+      + '<div class="spark-row"><i style="width:' + pct + '%"></i></div>'
+      + '<div class="buy-sell">' + bs + '</div>'
+      + '</div>'
+      + '</article>'
+    );
+  }).join("");
+  grid.innerHTML = _STRAT_FIRST ? '<div class="reveal-stagger">' + cards + '</div>' : '<div>' + cards + '</div>';
+  if (_STRAT_FIRST) {
+    staggerReveal("#strategy-grid .strat-card");
+    _STRAT_FIRST = false;
+  }
+  // wire magnetic hover on each card
+  grid.querySelectorAll(".strat-card").forEach(magneticHover);
 }
 
 function paintMix(signals) {
@@ -104,7 +152,10 @@ function paintAnalyze() {
 }
 
 function refresh() {
-  get(REL + "strategies/performance/").then(paintStrategies).catch(function () { paintStrategies(null); });
+  get(REL + "strategies/performance/").then(function (d) {
+    paintStrategies(d);
+    text("live-signals", String((d && d.strategies || []).reduce(function (m, s) { return m + (s.signals || 0); }, 0)), "ok");
+  }).catch(function () { paintStrategies(null); text("live-signals", "-", "bad"); });
   get(REL + "signals/history/").then(function (d) {
     paintMix((d && d.signals) || []);
   }).catch(function () { paintMix([]); });
@@ -113,5 +164,6 @@ function refresh() {
 }
 
 refresh();
+njiraSubscribe(refresh);
 setInterval(refresh, 30000);
 {% endblock %}

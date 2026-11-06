@@ -3,7 +3,7 @@
 {% block page_sub %}market data{% endblock %}
 
 {% block body %}
-  <section class="glass banner" id="banner">
+  <section class="banner" id="banner">
     <div class="cell"><span class="k">Tick feed</span><span class="big" id="feed-state">-</span></div>
     <div class="cell"><span class="k">Ticks / min</span><span class="big" id="ticks-minute">-</span></div>
     <div class="cell"><span class="k">Rows retained</span><span class="big n" id="store-rows">-</span></div>
@@ -12,12 +12,12 @@
     <div class="bar" id="tick-bar"><i></i></div>
   </section>
 
-  <section class="glass panel">
+  <section class="panel">
     <h2>Candle close <span class="muted">UTC-aligned boundaries, CAT clock</span></h2>
     <div class="candles" id="candles"></div>
   </section>
 
-  <section class="glass panel">
+  <section class="panel">
     <h2>Live prices <span class="muted">newest tick per symbol, from the durable store</span></h2>
     <table>
       <thead><tr><th>Symbol</th><th class="n">Bid</th><th class="n">Ask</th><th class="n">Spread</th><th class="n">Age</th></tr></thead>
@@ -25,7 +25,7 @@
     </table>
   </section>
 
-  <section class="glass panel">
+  <section class="panel">
     <h2>OHLC candles <span class="muted">api/market/candles</span></h2>
     <p class="sub">These candles are aggregated by ClickHouse, which is switched off on this deployment, so the table stays empty until ClickHouse is enabled. The request itself is wired and will fill the moment the store answers.</p>
     <div class="hd-right">
@@ -56,10 +56,10 @@
     <p class="foot n" id="ohlc-meta">no request sent yet</p>
   </section>
 
-  <section class="glass panel">
+  <section class="panel">
     <h2>Trading symbols <span class="muted">api/symbols</span></h2>
     <table>
-      <thead><tr><th>Symbol</th><th>Name</th><th>Spread</th><th>Volatility</th><th>Best time</th></tr></thead>
+      <thead><tr><th>Symbol</th><th>Spread class</th><th class="n">Spread</th><th class="n">Volatility</th><th>Best time</th></tr></thead>
       <tbody id="assets"></tbody>
     </table>
   </section>
@@ -98,5 +98,6 @@ function refresh() {
 }
 
 refresh();
-setInterval(refresh, 15000);
+njiraSubscribe(refresh);         // push from Pusher
+setInterval(refresh, 60000);    // fallback if the socket drops
 {% endblock %}

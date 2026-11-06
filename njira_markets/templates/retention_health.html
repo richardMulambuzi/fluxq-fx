@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block page_title %}Retention health - Njira FX{% endblock %}
+{% block page_sub %}worker health{% endblock %}
+
+{% block body %}
+  <section class="panel">
+    <h2>Worker health</h2>
+    <div id="health-worker"></div>
+  </section>
+  <section class="panel">
+    <h2>Drift detection</h2>
+    <table>
+      <thead><tr><th>Table</th><th>Configured (days)</th><th>Actual age (days)</th><th>Drift (days)</th><th>Status</th></tr></thead>
+      <tbody id="health-drift"></tbody>
+    </table>
+  </section>
+{% endblock %}
+
+{% block page_js %}
+function loadHealth() {
+  get(REL + "retention/health/").then(function (d) {
+    var h = d.data || {};
+    var w = h.worker || {};
+    var el = document.getElementById("health-worker");
+    if (el) el.innerHTML = '<p class="sub">Worker: ' + esc(w.worker_id || "-")
+      + ' &middot; Last run: ' + esc(w.last_run_at || "-")
+      + ' &middot; Last success: ' + esc(w.last_success_at || "-")
+      + ' &middot; Partitions dropped: ' + esc(w.partitions_dropped_total || 0)
+      + '</p><p class="sub">Last error: ' + esc(w.last_error || "none") + '</p>';
+    var items = h.drift || [];
+    rows("health-drift", items, function (dr) {
+      return td(dr.table) + td(dr.configured_days, "n") + td(dr.actual_age_days, "n")
+        + td(dr.drift_days, "n") + td(dr.drifting ? "DRIFTING" : "OK");
+    }, 5);
+  }).catch(onErr("health-worker", "ERROR"));
+}
+loadHealth();
+setInterval(loadHealth, 30000);
+{% endblock %}

@@ -4,8 +4,17 @@ Zero-dependency: stdlib only. Aggregates counters and latency histograms from
 all running engines and exposes a snapshot dict for the health endpoint.
 """
 
+import json
+import os
 import threading
+import time
 from collections import deque
+from pathlib import Path
+
+# METRICS live in the process that owns the stream (the ticks engine), but the
+# counters are read by the web workers. The engine publishes its snapshot here
+# and the web processes read it, so /api/health/ stops reporting zeros.
+SNAPSHOT_PATH = os.environ.get("NJIRA_METRICS_FILE", "/app/market/metrics.json")
 
 _LATENCY_WINDOW = 1000
 
@@ -83,3 +92,32 @@ class EngineMetrics:
 
 
 METRICS = EngineMetrics()
+
+
+def write_snapshot(path: str | None = None) -> None:
+    """Publish the snapshot for other processes. Best-effort, never raises."""
+    target = Path(path or SNAPSHOT_PATH)
+    try:
+        if not target.parent.is_dir():
+            return
+        payload = METRICS.snapshot()
+        payload["pid"] = os.getpid()
+        payload["written_at"] = time.time()
+        tmp = target.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload))
+        tmp.replace(target)
+    except OSError:
+        pass
+
+
+def read_snapshot(path: str | None = None, max_age: float = 30.0) -> dict | None:
+    """Read a snapshot published by another process, or None if absent/stale."""
+    target = Path(path or SNAPSHOT_PATH)
+    try:
+        if time.time() - target.stat().st_mtime > max_age:
+            return None
+        data = json.loads(target.read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and "counters" in data else None
+

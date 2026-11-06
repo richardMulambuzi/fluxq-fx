@@ -20,7 +20,7 @@ backoff; after ``MAX_RECONNECT_ATTEMPTS`` consecutive failed attempts the
 engine gives up, flushes and exits non-zero. SIGINT/SIGTERM flush the pending
 buffer, stop the reactor and exit 0.
 
-No secrets are ever logged — only environment variable names.
+No secrets are ever logged - only environment variable names.
 """
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ from forex.analysis.context import MarketContextEngine
 from forex.analysis.requirements import get_requirements
 from forex.analysis.persistence_buffer import PersistenceBuffer
 from forex.analysis.batch_writer import BatchWriter
-from forex.analysis.metrics import METRICS
+from forex.analysis.metrics import METRICS, write_snapshot
 from forex.analysis.latency import measure_latency
 from forex.analysis.volume_profile import VolumeProfileEngine
 
@@ -119,7 +119,7 @@ def _trendbar_to_candle(
 
 
 # Last fully-valid (bid, ask) seen per symbol. cTrader spot events can be
-# one-sided — only bid OR only ask changes and the other side arrives as 0.
+# one-sided - only bid OR only ask changes and the other side arrives as 0.
 # We repair the missing side from this cache so the insert path never receives
 # a zero-priced row. Keyed by symbol name; populated lazily as good ticks arrive.
 LAST_GOOD_SIDES: dict[str, tuple[float, float]] = {}
@@ -143,7 +143,7 @@ def _repair_one_sided_tick(
 
     last = LAST_GOOD_SIDES.get(symbol)
     if last is None:
-        # No prior good side to fill from — nothing valid to store.
+        # No prior good side to fill from - nothing valid to store.
         logger.debug(
             "Skipping one-sided tick for %s (no prior good side): "
             "bid=%.6f ask=%.6f",
@@ -154,7 +154,7 @@ def _repair_one_sided_tick(
         return None
 
     if bid <= 0 and ask <= 0:
-        # Both sides missing — cannot reconstruct a valid row.
+        # Both sides missing - cannot reconstruct a valid row.
         logger.debug(
             "Skipping fully-zero tick for %s (both sides <= 0)", symbol
         )
@@ -351,7 +351,7 @@ class TicksEngine:
         self._pre_alerts: dict[str, float] = {}
         # Retest engine (improve.md §34–§35): evaluates price reaction to zones.
         self._retest_engine: RetestEngine | None = None
-        # Shared market context engine (improve.md §17) — one snapshot all
+        # Shared market context engine (improve.md §17) - one snapshot all
         # strategies consume instead of rebuilding per evaluation.
         self._context_engine: MarketContextEngine | None = None
         # Strategy mode: read from userdetails ClickHouse table.
@@ -360,6 +360,15 @@ class TicksEngine:
         # User-selected symbols: read from `symbols` ClickHouse table.
         self._user_symbols: list[str] = list(self.symbols)
         self._symbols_refresh_ts: float = 0
+        # ClickHouse I/O must never run on the Twisted reactor thread: a slow
+        # query stalls the socket and cTrader drops queued spot events
+        # (measured: processing_latency p95 = 6 s at 3% CPU). Settings reads
+        # run on the worker and hand their result back through this slot; the
+        # reactor only does the in-memory subscribe.
+        self._pending_user_settings: tuple[str, list[str]] | None = None
+        self._settings_refresh_inflight = False
+        self._deferred_queue: queue.Queue = queue.Queue(maxsize=1000)
+        self._deferred_started = False
         # Periodic broadcast throttles (provider_status every 15s, mtf every 5s)
         self._provider_broadcast_ts: float = 0
         self._mtf_broadcast_ts: float = 0
@@ -408,7 +417,7 @@ class TicksEngine:
 
         # Phase 3 continuity (improve.md §48): backfill any gap between the last
         # persisted 1M candle and now so the live stream continues seamlessly.
-        # Best-effort — never blocks startup on a ClickHouse / provider hiccup.
+        # Best-effort - never blocks startup on a ClickHouse / provider hiccup.
         self._ensure_startup_continuity()
 
         # BatchWriter daemon thread: drains the persistence buffer and flushes
@@ -423,15 +432,26 @@ class TicksEngine:
         )
         self.writer.start()
         self._start_broadcaster()
+        self._start_deferred_worker()
+
+        # DB-driven retention worker: reads njra_markets.retention_config and
+        # drops daily partitions older than the configured window. TTL remains
+        # the static safety net. Non-fatal - a failure here never blocks ticks.
+        try:
+            from forex.retention.worker import start_background
+            start_background()
+            logger.info("Retention worker started (background)")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not start retention worker: %s", exc)
 
         def _on_signal(signum: int, frame: object) -> None:  # noqa: ARG001
-            logger.info("Received signal %d — flushing and shutting down", signum)
+            logger.info("Received signal %d - flushing and shutting down", signum)
             self.shutdown_event.set()
             from twisted.internet import reactor
 
             try:
                 reactor.callFromThread(reactor.stop)
-            except Exception:  # noqa: BLE001 — best-effort stop
+            except Exception:  # noqa: BLE001 - best-effort stop
                 pass
 
         signal.signal(signal.SIGINT, _on_signal)
@@ -460,7 +480,7 @@ class TicksEngine:
         )
         reactor.run(installSignalHandlers=False)
 
-        logger.info("Reactor stopped — draining remaining ticks")
+        logger.info("Reactor stopped - draining remaining ticks")
         self.shutdown_event.set()
         # Stop the writer (it drains + flushes whatever is left in the buffer),
         # then flush any stragglers returned by the buffer as a safety net.
@@ -483,7 +503,7 @@ class TicksEngine:
             from forex.clickhouse.connection import get_clickhouse_client
 
             self._ch_client = get_clickhouse_client()
-        except Exception as exc:  # noqa: BLE001 — ticks must survive CH outages
+        except Exception as exc:  # noqa: BLE001 - ticks must survive CH outages
             logger.warning(
                 "ClickHouse sink unavailable (ticks continue in memory / "
                 "HTTP fallback): %s",
@@ -491,7 +511,7 @@ class TicksEngine:
             )
 
     # ------------------------------------------------------------------
-    # Startup continuity (Phase 3 §48 — historical -> live gap backfill)
+    # Startup continuity (Phase 3 §48 - historical -> live gap backfill)
     # ------------------------------------------------------------------
     def _ensure_startup_continuity(self) -> None:
         """Backfill the gap between the last persisted 1M candle and now.
@@ -504,16 +524,16 @@ class TicksEngine:
         """
         if self._ch_client is None:
             logger.warning(
-                "[CONTINUITY] ClickHouse unavailable at startup — skipping gap backfill"
+                "[CONTINUITY] ClickHouse unavailable at startup - skipping gap backfill"
             )
             return
         try:
             from forex.broker.factory import TradingProviderFactory
 
             provider = TradingProviderFactory.get_active()
-        except Exception as exc:  # noqa: BLE001 — provider is optional for backfill
+        except Exception as exc:  # noqa: BLE001 - provider is optional for backfill
             logger.warning(
-                "[CONTINUITY] provider unavailable — skipping gap backfill: %s", exc
+                "[CONTINUITY] provider unavailable - skipping gap backfill: %s", exc
             )
             return
         for symbol in self._user_symbols:
@@ -522,7 +542,7 @@ class TicksEngine:
 
                 result = ensure_continuity(self._ch_client, provider, symbol)
                 logger.info("[CONTINUITY] %s: %s", symbol, result)
-            except Exception as exc:  # noqa: BLE001 — one symbol must not kill startup
+            except Exception as exc:  # noqa: BLE001 - one symbol must not kill startup
                 logger.warning(
                     "[CONTINUITY] gap check failed for %s: %s", symbol, exc
                 )
@@ -555,6 +575,7 @@ class TicksEngine:
         except Exception as exc:  # noqa: BLE001: advisory only
             logger.debug("Pre-alert preview failed for %s: %s", symbol, exc)
             return
+        self._publish_likely(symbol, drafts, forming, lead_min)
         if not drafts:
             return
 
@@ -578,6 +599,35 @@ class TicksEngine:
                 continue
             self._pre_alerts[key] = now
             self._send_pre_alert(symbol, draft, analyzer, lead_min, forming, candles)
+
+    def _publish_likely(self, symbol: str, drafts, forming: dict, lead_min: int) -> None:
+        """Publish "likely" setups for the console (drafts the close would test).
+
+        The web workers cannot see forming candles, so the engine is the only
+        place that can answer "what would confirm if this bar closed now".
+        """
+        from forex.analysis.likely import publish
+
+        items = getattr(self, "_likely", None)
+        if items is None:
+            items = self._likely = {}
+        closes_at = forming.get("close_time")
+        items[symbol] = [
+            {
+                "symbol": symbol,
+                "direction": draft.direction,
+                "analyzer": str((draft.evidence or {}).get("analyzer", "snr")),
+                "confidence": round(float(draft.confidence), 1),
+                "entry": round(float(draft.entry), 5),
+                "stop_loss": round(float(draft.stop_loss), 5),
+                "risk_reward": round(float(draft.risk_reward), 2),
+                "closes_at": closes_at.isoformat() if hasattr(closes_at, "isoformat") else "",
+                "lead_min": lead_min,
+            }
+            for draft in drafts
+        ]
+        snapshot = [row for rows in items.values() for row in rows]
+        self._defer(lambda: publish(snapshot))
 
     def _send_pre_alert(self, symbol: str, draft, analyzer: str,
                         lead_min: int, forming: dict, candles: list[dict]) -> None:
@@ -647,14 +697,15 @@ class TicksEngine:
         """
         symbol = candle["symbol"]
         tf = int(candle["timeframe"])
+        logger.info("[CANDLE-CLOSE] %s tf=%d gap=%s", symbol, tf, bool(candle.get("gap_filled")))
 
         # ── Candle persistence (hot cache + volatility + ClickHouse) ──────
         # Measured as candle_latency (m.md §51 metrics).
         with measure_latency(METRICS, "candle_latency"):
-            # Hot cache — always succeeds
+            # Hot cache - always succeeds
             self._hot_cache.add(candle)
 
-            # ── Volatility engine (Phase 4 — m.md §32) ───────────────────────
+            # ── Volatility engine (Phase 4 - m.md §32) ───────────────────────
             # Feed the closed candle + current spread (from microstructure) so the
             # volatility engine can track ATR / range / spread percentiles. Best-
             # effort: a bad candle must never break the candle-close pipeline.
@@ -662,7 +713,7 @@ class TicksEngine:
                 micro = self._microstructure.get_metrics(symbol)
                 spread_now = micro.spread_pips if micro is not None else 0.0
                 self._volatility.update(symbol, candle, spread=spread_now)
-            except Exception as exc:  # noqa: BLE001 — non-fatal
+            except Exception as exc:  # noqa: BLE001 - non-fatal
                 logger.debug("Volatility update failed for %s: %s", symbol, exc)
 
             # ── Volume profile multi-TF feed (improve.md §6) ────────────────
@@ -678,10 +729,10 @@ class TicksEngine:
                     float(candle["low"]), float(candle["close"]),
                     ts_ms,
                 )
-            except Exception as exc:  # noqa: BLE001 — non-fatal
+            except Exception as exc:  # noqa: BLE001 - non-fatal
                 logger.debug("Volume profile candle feed failed for %s: %s", symbol, exc)
 
-            # ClickHouse persistence — background, non-fatal
+            # ClickHouse persistence - background, non-fatal
             if self._ch_client is not None:
                 try:
                     from forex.clickhouse.schema import insert_candle_batch
@@ -692,7 +743,7 @@ class TicksEngine:
                         symbol, tf, exc,
                     )
 
-        # Gap-fill candles are synthetic (no ticks) — cache/persist but skip analysis.
+        # Gap-fill candles are synthetic (no ticks) - cache/persist but skip analysis.
         if candle.get("gap_filled"):
             return
 
@@ -724,12 +775,18 @@ class TicksEngine:
             )
 
         # Refresh strategy mode + user symbols from ClickHouse every 60s.
+        # The ClickHouse reads happen on the deferred worker; the reactor only
+        # drains the result and does the (in-memory) subscribe.
         now = time.time()
-        if now - self._strategy_refresh_ts > 60:
+        if now - self._strategy_refresh_ts > 60 and not self._settings_refresh_inflight:
             self._strategy_refresh_ts = now
-            self._strategy_mode = self._with_ict(self._read_user_strategy())
-            # Also refresh user-selected symbols.
-            new_syms = self._read_user_symbols()
+            self._settings_refresh_inflight = True
+            self._defer(self._refresh_user_settings)
+        pending = self._pending_user_settings
+        if pending is not None:
+            self._pending_user_settings = None
+            mode, new_syms = pending
+            self._strategy_mode = self._with_ict(mode)
             if new_syms != self._user_symbols:
                 self._user_symbols = new_syms
                 # Subscribe to any new symbols not yet covered.
@@ -764,7 +821,7 @@ class TicksEngine:
         # candle close so strategies consume it instead of rebuilding.
         try:
             self._context_engine.update(symbol, candle)
-        except Exception as exc:  # noqa: BLE001 — non-fatal
+        except Exception as exc:  # noqa: BLE001 - non-fatal
             logger.debug("Market context update failed for %s: %s", symbol, exc)
 
         # Early warning: judge the still-open 15M bar 10 and 5 minutes before it
@@ -788,7 +845,7 @@ class TicksEngine:
             if tf == 86400 and self._context_engine is not None:
                 try:
                     self._context_engine.invalidate(symbol)
-                except Exception as exc:  # noqa: BLE001 — non-fatal
+                except Exception as exc:  # noqa: BLE001 - non-fatal
                     logger.debug(
                         "Context invalidate failed on daily rollover for %s: %s",
                         symbol, exc,
@@ -838,7 +895,7 @@ class TicksEngine:
                         last_count = self._structure_broadcast_count.get(tf_key, 0)
                         current_count = len(tf_eng.get_events(tf_key))  # total events in buffer
                         if current_count > last_count:
-                            # New events available — broadcast the latest
+                            # New events available - broadcast the latest
                             for evt in events:
                                 broadcast_event("njira-market", "structure", evt)
                             self._structure_broadcast_count[tf_key] = current_count
@@ -932,25 +989,50 @@ class TicksEngine:
 
             # ── Persist confirmed signals to ClickHouse (Phase 5) ───────
             if self._ch_client is not None and signals:
-                try:
-                    from forex.clickhouse.schema import insert_signal_v2
-                    for sig in signals:
-                        insert_signal_v2(self._ch_client, sig.to_dict())
-                        # Shadow-log v1 envelope (read-only, flat persist above untouched).
-                        try:
-                            _v1 = sig.to_dict_v1()
-                            logger.info(
-                                "[SIGNAL_V1_SHADOW] persist id=%s key=%s status=%s",
-                                _v1.get("id"), _v1.get("idempotencyKey"), _v1.get("status"),
-                            )
-                        except Exception as exc:
-                            logger.debug("Signal v1 shadow-log failed: %s", exc)
-                except Exception as exc:
-                    logger.debug("Signal CH persist failed: %s", exc)
-        except Exception as exc:
-            logger.debug("Signal engine eval failed for %s: %s", symbol, exc)
+                from forex.clickhouse.schema import insert_signal_v2
 
-        # ── Persist FVGs to ClickHouse (audit item 9 — best-effort, throttled) ──
+                client = self._ch_client
+                from notifications.signal_mail import notify_signal
+
+                mailed = getattr(self, "_mailed_signals", None)
+                if mailed is None:
+                    mailed = self._mailed_signals = {}
+                for sig in signals:
+                    payload = sig.to_dict()
+                    self._defer(
+                        lambda p=payload, c=client: insert_signal_v2(c, p)
+                    )
+                    # One email per symbol+state per day. The engine re-emits the
+                    # same setup (and its strategy aliases, and an opposite
+                    # direction from the ICT family) on every close - mailing
+                    # each id would be ~16 mails per 15-minute bar.
+                    # shortcut: first direction of a symbol wins for the day;
+                    # upgrade to a per-symbol digest if both are ever wanted.
+                    created = payload.get("created_at")
+                    day = created.strftime("%Y-%m-%d") if hasattr(created, "strftime") else str(created)[:10]
+                    token = "|".join((
+                        str(payload.get("symbol")), str(payload.get("state")), day,
+                    ))
+                    if token not in mailed:
+                        mailed[token] = True
+                        while len(mailed) > 500:
+                            mailed.pop(next(iter(mailed)))
+                        self._defer(lambda p=payload: notify_signal(p))
+                    # Shadow-log v1 envelope (read-only, flat persist above untouched).
+                    try:
+                        _v1 = sig.to_dict_v1()
+                        logger.info(
+                            "[SIGNAL_V1_SHADOW] persist id=%s key=%s status=%s",
+                            _v1.get("id"), _v1.get("idempotencyKey"), _v1.get("status"),
+                        )
+                    except Exception as exc:
+                        logger.debug("Signal v1 shadow-log failed: %s", exc)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Signal engine eval failed for %s: %s", symbol, exc, exc_info=True
+            )
+
+        # ── Persist FVGs to ClickHouse (audit item 9 - best-effort, throttled) ──
         # FVGs are detected inside the signal engine above. Persist them so the
         # analytics layer can query historical gaps. Throttled to ~10s/symbol so
         # a 1M close storm never hammers ClickHouse. Never fatal to the pipeline.
@@ -966,8 +1048,12 @@ class TicksEngine:
                             batch.append(fvg.to_dict())
                 if self._ch_client is not None and batch:
                     from forex.clickhouse.schema import insert_fvg_batch
-                    insert_fvg_batch(self._ch_client, batch)
-        except Exception as exc:  # noqa: BLE001 — non-fatal
+
+                    client = self._ch_client
+                    self._defer(
+                        lambda b=batch, c=client: insert_fvg_batch(c, b)
+                    )
+        except Exception as exc:  # noqa: BLE001 - non-fatal
             logger.debug("FVG CH persist failed for %s: %s", symbol, exc)
 
     def _strategy_allowlist(self) -> tuple[str, ...]:
@@ -995,8 +1081,10 @@ class TicksEngine:
         configured or the lookup yields nothing.
         """
         try:
-            from forex.clickhouse.connection import get_clickhouse_client
-            client = get_clickhouse_client()
+            client = self._ch_client
+            if client is None:
+                from forex.clickhouse.connection import get_clickhouse_client
+                client = get_clickhouse_client()
             active_email = os.environ.get("NJIRA_ACTIVE_EMAIL")
             if active_email:
                 result = client.query(
@@ -1009,7 +1097,7 @@ class TicksEngine:
                     mode = rows[0][0]
                     if mode in self._strategy_allowlist():
                         return mode
-                # No strategy for this user — fall through to global fallback.
+                # No strategy for this user - fall through to global fallback.
             result = client.query(
                 "SELECT strategy FROM userdetails ORDER BY created_at DESC LIMIT 1"
             )
@@ -1026,8 +1114,10 @@ class TicksEngine:
         """Read user-selected symbols from ClickHouse `symbols` table.
         Returns env-var symbols as fallback."""
         try:
-            from forex.clickhouse.connection import get_clickhouse_client
-            client = get_clickhouse_client()
+            client = self._ch_client
+            if client is None:
+                from forex.clickhouse.connection import get_clickhouse_client
+                client = get_clickhouse_client()
             # Ensure table exists
             client.command("""
                 CREATE TABLE IF NOT EXISTS symbols (
@@ -1088,7 +1178,7 @@ class TicksEngine:
     def _build_analysis_event(self, symbol: str) -> dict | None:
         """Build a live analysis snapshot from in-memory engines.
 
-        Replaces the HTTP /api/market/analyze/ endpoint — no ClickHouse hit,
+        Replaces the HTTP /api/market/analyze/ endpoint - no ClickHouse hit,
         no SMA recomputation. All data comes from engines already running in
         this process.
         """
@@ -1105,8 +1195,13 @@ class TicksEngine:
                 regime = state.regime.value if state.regime else "RANGING"
             ob_eng = self._ob_engines.get(tf_15)
             if ob_eng:
-                obs = ob_eng._order_blocks.get(symbol, [])
-                ob_active = any(ob.state == "active" for ob in obs)
+                # OrderBlockEngine keeps a flat list (one engine per timeframe,
+                # shared across symbols) with an OBState enum - not a
+                # symbol-keyed dict of "active" strings.
+                ob_active = any(
+                    getattr(ob.state, "name", "") in ("VALID", "PARTIALLY_MITIGATED")
+                    for ob in getattr(ob_eng, "_obs", [])
+                )
 
         # Volatility from recent candle ranges in hot cache.
         candles = list(self._hot_cache.get_candles(symbol, tf_15, limit=20))
@@ -1121,7 +1216,7 @@ class TicksEngine:
                 elif last_range < avg_range * 0.5:
                     volatility = "LOW"
 
-        # Session context (m.md §34) — UTC-aware, no local clock.
+        # Session context (m.md §34) - UTC-aware, no local clock.
         session = None
         try:
             sm = self._session.get_metrics(symbol)
@@ -1145,7 +1240,7 @@ class TicksEngine:
         if self._context_engine is not None:
             try:
                 ctx = self._context_engine.get(symbol)
-            except Exception as exc:  # noqa: BLE001 — context is optional enrichment
+            except Exception as exc:  # noqa: BLE001 - context is optional enrichment
                 logger.debug("Context state fetch failed: %s", exc)
 
         # Strategy reports from the signal engine (each report is a StrategyReport).
@@ -1155,7 +1250,7 @@ class TicksEngine:
                 strategy_reports = [
                     r.to_dict() for r in self._signal_engine.get_strategy_reports(symbol)
                 ]
-            except Exception as exc:  # noqa: BLE001 — never break the broadcast
+            except Exception as exc:  # noqa: BLE001 - never break the broadcast
                 logger.debug("Strategy reports build failed: %s", exc)
                 strategy_reports = []
 
@@ -1207,7 +1302,7 @@ class TicksEngine:
         Replaces the HTTP /api/provider/status/ endpoint.
         """
         try:
-            from forex.broker.base import TradingProviderFactory
+            from forex.broker.factory import TradingProviderFactory
             from forex.broker.config import TradingConfig
             config = TradingConfig.from_env()
             provider = TradingProviderFactory.get_active(config=config)
@@ -1230,7 +1325,7 @@ class TicksEngine:
         """Build multi-timeframe alignment snapshot from cached data.
 
         Replaces the HTTP /api/mtf-status/ endpoint. Uses the hot cache
-        instead of hitting ClickHouse — no DB round-trip.
+        instead of hitting ClickHouse - no DB round-trip.
         """
         try:
             from django.core.cache import cache as django_cache
@@ -1248,7 +1343,15 @@ class TicksEngine:
             for label, minutes in MTF_TIMEFRAMES.items():
                 tf_seconds = minutes * 60
                 candles = list(self._hot_cache.get_candles(symbol, tf_seconds, limit=30))
-                bars = [{"time": c.get("open_time", 0), "close": c.get("close", 0)} for c in candles]
+                bars = [
+                    {
+                        "time": int(c["open_time"].timestamp() * 1000)
+                        if hasattr(c.get("open_time"), "timestamp")
+                        else int(c.get("open_time") or 0),
+                        "close": c.get("close", 0),
+                    }
+                    for c in candles
+                ]
                 sma = strategy.calculate_simple_moving_average(bars, SMA_PERIOD)
                 current_close = bars[-1]["close"] if bars else 0
                 if master_signal == "BUY":
@@ -1289,7 +1392,7 @@ class TicksEngine:
             )
         if not symbol_ids:
             self._on_error(
-                "No configured symbols are available in the account — "
+                "No configured symbols are available in the account - "
                 "cannot subscribe to spot updates."
             )
             return
@@ -1412,7 +1515,7 @@ class TicksEngine:
             return
         try:
             event = Protobuf.extract(message)
-        except Exception as exc:  # noqa: BLE001 — one bad tick must not kill us
+        except Exception as exc:  # noqa: BLE001 - one bad tick must not kill us
             logger.warning("Could not parse spot event: %s", exc)
             return
 
@@ -1451,6 +1554,24 @@ class TicksEngine:
             return  # duplicate or buffered OOO tick
 
         spread = compute_spread_pips(bid, ask, digits)
+
+        # ── Push to browsers (throttled to 1/s per symbol inside broadcast_tick) ──
+        try:
+            from forex.realtime import broadcast_tick
+
+            broadcast_tick(
+                symbol_name,
+                {
+                    "symbol": symbol_name,
+                    "bid": bid,
+                    "ask": ask,
+                    "spread": spread,
+                    "timestamp_ms": timestamp_ms,
+                    "digits": digits,
+                },
+            )
+        except Exception:
+            pass  # a broken socket must never stall ingest
 
         # ── Processing pipeline (microstructure + candle aggregation + signal eval) ──
         # Measured as processing_latency (m.md §51 metrics). Signal eval runs
@@ -1506,9 +1627,9 @@ class TicksEngine:
                                 "is_closed": True,
                             },
                         )
-                    except Exception:  # noqa: BLE001 — candle broadcast must not crash stream
+                    except Exception:  # noqa: BLE001 - candle broadcast must not crash stream
                         logger.debug("Candle broadcast failed for %s", symbol_name)
-            except Exception:  # noqa: BLE001 — candle engine must not crash tick stream
+            except Exception:  # noqa: BLE001 - candle engine must not crash tick stream
                 logger.debug("Candle aggregation failed for %s", symbol_name)
 
             moment = datetime.fromtimestamp(timestamp_ms / 1000.0, tz=timezone.utc)
@@ -1519,10 +1640,10 @@ class TicksEngine:
             try:
                 mid = (bid + ask) / 2.0
                 self._session.update(symbol_name, mid, moment)
-            except Exception:  # noqa: BLE001 — non-fatal
+            except Exception:  # noqa: BLE001 - non-fatal
                 pass
 
-        logger.info(
+        logger.debug(
             "[%s] %s bid=%.*f ask=%.*f spread=%.2f",
             moment.strftime("%H:%M:%S.%f")[:-3],
             symbol_name,
@@ -1545,7 +1666,7 @@ class TicksEngine:
                     (symbol_name, bid, ask, spread, digits, timestamp_ms)
                 )
             except queue.Full:
-                pass  # broadcaster is behind — drop, realtime is best-effort
+                pass  # broadcaster is behind - drop, realtime is best-effort
 
     def _on_error(self, message: str) -> None:
         if "BLOCKED_PAYLOAD_TYPE" in message:
@@ -1561,7 +1682,7 @@ class TicksEngine:
 
         try:
             reactor.callFromThread(reactor.stop)
-        except Exception:  # noqa: BLE001 — best-effort stop
+        except Exception:  # noqa: BLE001 - best-effort stop
             pass
 
     def _on_disconnected(self, client: object, reason: object) -> None:
@@ -1570,7 +1691,7 @@ class TicksEngine:
         self._disconnects += 1
         METRICS.increment("stream_disconnects")
         logger.warning(
-            "Connection lost (drop #%d) — reconnecting with backoff",
+            "Connection lost (drop #%d) - reconnecting with backoff",
             self._disconnects,
         )
 
@@ -1580,7 +1701,7 @@ class TicksEngine:
     def _retry_policy(self, attempts: int) -> float:
         if attempts > MAX_RECONNECT_ATTEMPTS:
             logger.error(
-                "Giving up after %d consecutive reconnect failures — "
+                "Giving up after %d consecutive reconnect failures - "
                 "the Pepperstone endpoint is unreachable.",
                 attempts,
             )
@@ -1590,10 +1711,63 @@ class TicksEngine:
 
             try:
                 reactor.callFromThread(reactor.stop)
-            except Exception:  # noqa: BLE001 — best-effort stop
+            except Exception:  # noqa: BLE001 - best-effort stop
                 pass
-            return 30.0  # delay is irrelevant — the reactor is stopping
+            return 30.0  # delay is irrelevant - the reactor is stopping
         return min(0.5 * (2 ** (attempts - 1)), 30.0)
+
+    # ------------------------------------------------------------------
+    # Deferred ClickHouse work: keeps the reactor thread free of blocking I/O
+    # ------------------------------------------------------------------
+    def _defer(self, fn) -> None:
+        """Queue a blocking job for the worker thread. Never blocks, never raises."""
+        self._start_deferred_worker()
+        try:
+            self._deferred_queue.put_nowait(fn)
+        except queue.Full:
+            logger.debug("Deferred queue full - dropping job %r", fn)
+
+    def _start_deferred_worker(self) -> None:
+        if self._deferred_started:
+            return
+        self._deferred_started = True
+        threading.Thread(
+            target=self._deferred_loop,
+            name="ticks-ch-io",
+            daemon=True,
+        ).start()
+
+    def _deferred_loop(self) -> None:
+        while True:
+            try:
+                fn = self._deferred_queue.get(timeout=1.0)
+            except queue.Empty:
+                if self.shutdown_event.is_set():
+                    return
+                continue
+            try:
+                fn()
+            except Exception as exc:  # noqa: BLE001 - a bad job must not kill the worker
+                logger.debug("Deferred ClickHouse job failed: %s", exc)
+
+    def _refresh_user_settings(self) -> None:
+        """Read strategy + symbols from ClickHouse (worker thread)."""
+        try:
+            mode = self._read_user_strategy()
+            symbols = self._read_user_symbols()
+            self._pending_user_settings = (mode, symbols)
+        except Exception as exc:  # noqa: BLE001 - keep the last known settings
+            logger.debug("User settings refresh failed: %s", exc)
+        finally:
+            self._settings_refresh_inflight = False
+        # The funnel counters only exist in this process and were previously
+        # only readable from the offline backtest commands, so a live run
+        # looked silent. Log them here: same 60s cadence, off the reactor.
+        try:
+            from forex.analysis.signal_engine import log_funnel
+            log_funnel()
+        except Exception as exc:  # noqa: BLE001 - diagnostics must never break the stream
+            logger.debug("Signal funnel log failed: %s", exc)
 
     # ------------------------------------------------------------------
     # Realtime broadcaster thread: Pusher tick streaming
@@ -1617,14 +1791,19 @@ class TicksEngine:
 
         Per-symbol throttle: at most ~4 events/sec; excess ticks are dropped
         (the UI also receives OHLC updates via existing polling). Broadcasting
-        is fully best-effort — any failure is swallowed so the stream never
+        is fully best-effort - any failure is swallowed so the stream never
         stalls or crashes.
         """
         from forex.realtime import broadcast_event
 
         last_sent: dict[str, float] = {}
         min_interval = 0.25  # 4 events/sec per symbol
+        last_publish = 0.0
         while not self.shutdown_event.is_set():
+            now = time.monotonic()
+            if now - last_publish >= 5.0:
+                last_publish = now
+                write_snapshot()  # cross-process counters for /api/health/
             try:
                 item = self.broadcast_queue.get(timeout=0.5)
             except queue.Empty:
@@ -1648,5 +1827,5 @@ class TicksEngine:
                         "timestamp_ms": timestamp_ms,
                     },
                 )
-            except Exception:  # noqa: BLE001 — realtime must never crash stream
+            except Exception:  # noqa: BLE001 - realtime must never crash stream
                 logger.debug("Pusher broadcast failed for %s", symbol)

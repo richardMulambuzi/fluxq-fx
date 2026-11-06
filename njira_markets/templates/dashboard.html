@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block page_title %}Overview - Njira FX{% endblock %}
-{% block page_sub %}live machine dashboard{% endblock %}
+{% block page_sub %}overview{% endblock %}
 
 {% block body %}
-  <section class="glass banner" id="banner">
+  <section class="banner" id="banner">
     <div class="cell"><span class="k">API</span><span class="big" id="api-state">-</span></div>
     <div class="cell"><span class="k">Tick feed</span><span class="big" id="feed-state">-</span></div>
     <div class="cell"><span class="k">Ticks / min</span><span class="big" id="ticks-minute">-</span></div>
@@ -12,85 +12,362 @@
     <div class="bar" id="tick-bar"><i></i></div>
   </section>
 
-  <section class="glass panel">
-    <h2>Candle close <span class="muted">UTC-aligned boundaries, CAT clock</span></h2>
-    <div class="candles" id="candles"></div>
+  <section class="panel">
+    <h2>Candles <span class="muted" id="chart-meta"></span></h2>
+    <div class="chart-head">
+      <select id="chart-symbol" aria-label="Chart symbol"></select>
+      <span class="tf btn-group" role="group" aria-label="Chart timeframe">
+        <button type="button" class="icon-btn" data-tf="1m">1M</button>
+        <button type="button" class="icon-btn" data-tf="5m">5M</button>
+        <button type="button" class="icon-btn on" data-tf="15m">15M</button>
+        <button type="button" class="icon-btn" data-tf="1h">1H</button>
+        <button type="button" class="icon-btn" data-tf="4h">4H</button>
+      </span>
+      <span class="live-indicator" id="live-indicator">● LIVE</span>
+      <span class="legend muted" id="chart-legend">SMA 20</span>
+    </div>
+    <div class="chartwrap">
+      <canvas id="chart-canvas" aria-label="Price chart"></canvas>
+      <div class="empty" id="chart-empty">loading candles…</div>
+    </div>
   </section>
 
-  <section class="glass panel">
-    <h2>Live prices</h2>
-    <table>
-      <thead><tr><th>Symbol</th><th class="n">Bid</th><th class="n">Ask</th><th class="n">Spread</th><th class="n">Age</th></tr></thead>
-      <tbody id="prices"></tbody>
-    </table>
+  <section class="panel">
+    <h2>Price action <span class="muted" id="pa-meta"></span></h2>
+    <div class="grid">
+      <div>
+        <h3 class="sub" style="margin:0 0 8px">Highest / lowest per day</h3>
+        <table>
+          <thead><tr><th>Day</th><th class="n">High</th><th class="n">Low</th><th class="n">Range</th></tr></thead>
+          <tbody id="pa-daily"></tbody>
+        </table>
+      </div>
+      <div>
+        <h3 class="sub" style="margin:0 0 8px">Highest / lowest per 4 hours</h3>
+        <table>
+          <thead><tr><th>4H window</th><th class="n">High</th><th class="n">Low</th><th class="n">Range</th></tr></thead>
+          <tbody id="pa-4h"></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
-  <div class="grid">
-    <section class="glass panel">
-      <h2>Live signals</h2>
-      <table>
-        <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th></tr></thead>
-        <tbody id="signals-live"></tbody>
-      </table>
-    </section>
-    <section class="glass panel">
-      <h2>Strategy performance</h2>
-      <table>
-        <thead><tr><th>Strategy</th><th class="n">Trades</th><th class="n">Win %</th><th class="n">P/L</th></tr></thead>
-        <tbody id="strategies"></tbody>
-      </table>
-    </section>
-  </div>
-
-  <section class="glass panel">
-    <h2>Signal history</h2>
-    <table>
-      <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="n">Confidence</th></tr></thead>
-      <tbody id="signals-history"></tbody>
-    </table>
-  </section>
-
-  <section class="glass panel cards">
-    <h2>Signal cards on disk <span class="muted" id="cards-meta"></span></h2>
-    <table>
-      <thead><tr><th>File</th><th class="n">Modified</th><th class="n">Size</th></tr></thead>
-      <tbody id="cards"></tbody>
-    </table>
-  </section>
-
-  <section class="glass panel">
-    <h2>Trading symbols</h2>
-    <table>
-      <thead><tr><th>Symbol</th><th>Name</th><th>Spread</th><th>Volatility</th><th>Best time</th></tr></thead>
-      <tbody id="assets"></tbody>
-    </table>
-  </section>
-
-  <section class="glass panel">
-    <h2>Health counters</h2>
-    <table>
-      <thead><tr><th>Counter</th><th class="n">Value</th></tr></thead>
-      <tbody id="counters"></tbody>
-    </table>
+  <section class="panel">
+    <h2>Live tick data <span class="muted">real-time price feed</span></h2>
+    <div class="live-ticker" id="live-ticker"></div>
   </section>
 {% endblock %}
 
 {% block page_js %}
-function refresh() {
-  stamp("last-update");
+/* ── chart state ──────────────────────────────────────────────── */
+var TFSEC = { "1m": 60, "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
+var CHART = { symbol: "EURUSD", tf: "15m", tfSec: 900, limit: 160, candles: [], live: true, raf: 0, loadedAt: 0 };
+var TICKER = { raf: 0 };
 
-  get(LIVE).then(function (d) {
-    paintTicks(d);
-    paintCards(d.cards);
-  }).catch(onErr("feed-state", "ERROR"));
+function chartDigits(p) {
+  var a = Math.abs(p || 0);
+  if (a >= 1000) return 1;
+  if (a >= 100) return 2;
+  if (a >= 10) return 3;
+  return 5;
+}
+function fmtPrice(p) { return Number(p).toFixed(chartDigits(p)); }
 
-  get(REL + "health/").then(paintHealth).catch(onErr("api-state", "DOWN"));
-  get(REL + "signals/live/").then(paintSignals).catch(function () { paintSignals(null); });
-  get(REL + "signals/history/").then(paintHistory).catch(function () { paintHistory(null); });
-  get(REL + "strategies/performance/").then(paintStrategies).catch(function () { paintStrategies(null); });
-  get(REL + "symbols/").then(paintAssets).catch(function () { paintAssets(null); });
+function scheduleDraw() {
+  if (CHART.raf) return;
+  CHART.raf = requestAnimationFrame(function () { CHART.raf = 0; drawChart(); });
 }
 
+function drawChart() {
+  var canvas = document.getElementById("chart-canvas");
+  if (!canvas) return;
+  var wrap = canvas.parentNode;
+  var empty = document.getElementById("chart-empty");
+  var meta = document.getElementById("chart-meta");
+  var W = wrap.clientWidth || 0;
+  var H = wrap.clientHeight || 0;
+  if (!W || !H) return;
+
+  var dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  var ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  var cs = CHART.candles;
+  if (!cs.length) {
+    if (empty) { empty.hidden = false; empty.textContent = "no candles yet for this symbol"; }
+    if (meta) meta.textContent = CHART.symbol + " " + CHART.tf;
+    return;
+  }
+  if (empty) empty.hidden = true;
+
+  var padL = 6, padR = 68, padT = 14, padB = 22;
+  var plotW = Math.max(40, W - padL - padR);
+  var plotH = Math.max(40, H - padT - padB);
+  var hi = -Infinity, lo = Infinity;
+  cs.forEach(function (c) { if (c.h > hi) hi = c.h; if (c.l < lo) lo = c.l; });
+  var span = (hi - lo) || Math.abs(hi) * 0.001 || 1;
+  var y = function (p) { return padT + plotH - (p - lo) / span * plotH; };
+  var step = plotW / cs.length;
+  var x = function (i) { return padL + step * i + step / 2; };
+  var bw = Math.max(1, Math.min(9, step * 0.62));
+  var up = getComputedStyle(document.documentElement).getPropertyValue("--green").trim() || "#34d399";
+  var dn = getComputedStyle(document.documentElement).getPropertyValue("--red").trim() || "#f87171";
+  var dim = getComputedStyle(document.documentElement).getPropertyValue("--ink-dim").trim() || "#94a3b8";
+
+  ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.lineWidth = 1;
+  for (var g = 0; g <= 4; g++) {
+    var py = padT + plotH * g / 4;
+    ctx.strokeStyle = "rgba(127,127,127,.18)";
+    ctx.beginPath(); ctx.moveTo(padL, py); ctx.lineTo(padL + plotW, py); ctx.stroke();
+    ctx.fillStyle = dim;
+    ctx.fillText(fmtPrice(hi - span * g / 4), padL + plotW + 8, py + 3.5);
+  }
+
+  cs.forEach(function (c, i) {
+    var col = c.c >= c.o ? up : dn;
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.moveTo(x(i), y(c.h)); ctx.lineTo(x(i), y(c.l)); ctx.stroke();
+    var yo = y(c.o), yc = y(c.c);
+    var top = Math.min(yo, yc), hgt = Math.max(1, Math.abs(yc - yo));
+    ctx.fillRect(x(i) - bw / 2, top, bw, hgt);
+  });
+
+  var period = 20, sum = 0, pts = [];
+  for (var k = 0; k < cs.length; k++) {
+    sum += cs[k].c;
+    if (k >= period) sum -= cs[k - period].c;
+    if (k >= period - 1) pts.push([x(k), y(sum / period)]);
+  }
+  if (pts.length > 1) {
+    ctx.strokeStyle = "rgba(96,165,250,.95)";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    pts.forEach(function (p, i) { i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); });
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+
+  var last = cs[cs.length - 1];
+  var ly = y(last.c);
+  ctx.strokeStyle = "rgba(148,163,184,.65)";
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(padL, ly); ctx.lineTo(padL + plotW, ly); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = last.c >= last.o ? up : dn;
+  ctx.fillRect(padL + plotW + 4, ly - 8, padR - 8, 16);
+  ctx.fillStyle = "#0b1017";
+  ctx.fillText(fmtPrice(last.c), padL + plotW + 8, ly + 4);
+
+  ctx.fillStyle = dim;
+  var every = Math.max(1, Math.ceil(cs.length / 6));
+  cs.forEach(function (c, i) {
+    if (i % every) return;
+    var d = catDate(c.t * 1000);
+    var label = c.t % 86400 === 0 ? p2(d.getUTCDate()) + " " + MONTHS[d.getUTCMonth()]
+      : p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes());
+    ctx.fillText(label, Math.min(x(i) - 12, padL + plotW - 40), H - 7);
+  });
+
+  if (meta) {
+    meta.textContent = CHART.symbol + " " + CHART.tf + " · " + cs.length + " bars · last "
+      + fmtPrice(last.c) + " · " + catFull(last.t * 1000);
+  }
+}
+
+/* ── live: ticks mutate the newest candle, no polling ─────────── */
+function applyTick(bid) {
+  if (!CHART.live) return;
+  var cs = CHART.candles;
+  if (!cs.length) return;
+  var b = Math.floor(Date.now() / 1000 / CHART.tfSec) * CHART.tfSec;
+  var last = cs[cs.length - 1];
+  if (b > last.t) {
+    cs.push({ t: b, o: last.c, h: Math.max(last.c, bid), l: Math.min(last.c, bid), c: bid });
+    if (cs.length > CHART.limit) cs.shift();
+  } else if (b === last.t) {
+    last.h = Math.max(last.h, bid);
+    last.l = Math.min(last.l, bid);
+    last.c = bid;
+  }
+  scheduleDraw();
+}
+
+function loadChart(force) {
+  if (!force && Date.now() - CHART.loadedAt < 5000) return;
+  var url = REL + "market/candles-v2/?symbol=" + encodeURIComponent(CHART.symbol)
+    + "&timeframe=" + CHART.tf + "&limit=" + CHART.limit;
+  get(url).then(function (d) {
+    CHART.candles = ((d && d.candles) || []).map(function (c) {
+      return { t: Number(c.time), o: +c.open, h: +c.high, l: +c.low, c: +c.close };
+    }).filter(function (c) { return isFinite(c.h) && isFinite(c.l); });
+    CHART.loadedAt = Date.now();
+    drawChart();
+  }).catch(function () { drawChart(); });
+}
+
+/* ── price action: daily and 4-hour highs/lows from 1H candles ── */
+function rangeRows(cs, size) {
+  var map = {};
+  cs.forEach(function (c) {
+    var t = Number(c.time);
+    var key = size ? Math.floor(t / size) * size : Math.floor((t + 7200) / 86400);
+    if (!map[key]) map[key] = { key: key, hi: -Infinity, lo: Infinity };
+    map[key].hi = Math.max(map[key].hi, +c.high);
+    map[key].lo = Math.min(map[key].lo, +c.low);
+  });
+  return Object.keys(map).map(function (k) { return map[k]; })
+    .sort(function (a, b) { return b.key - a.key; });
+}
+
+function label4h(sec) {
+  var d = catDate(sec * 1000);
+  return p2(d.getUTCHours()) + ":00 · " + p2(d.getUTCDate()) + " " + MONTHS[d.getUTCMonth()];
+}
+
+function paintPriceAction(candles) {
+  var cs = (candles || []).filter(function (c) { return isFinite(+c.high); });
+  var meta = document.getElementById("pa-meta");
+  if (!cs.length) {
+    rows("pa-daily", [], function () { return ""; }, 4);
+    rows("pa-4h", [], function () { return ""; }, 4);
+    if (meta) meta.textContent = CHART.symbol;
+    return;
+  }
+
+  var days = rangeRows(cs, 0).slice(0, 7);
+  rows("pa-daily", days, function (r) {
+    var d = catDate(r.key * 86400 * 1000);
+    var label = p2(d.getUTCDate()) + " " + MONTHS[d.getUTCMonth()] + " " + d.getUTCFullYear();
+    return td(label) + td(fmtPrice(r.hi), "n") + td(fmtPrice(r.lo), "n") + td(fmtPrice(r.hi - r.lo), "n");
+  }, 4);
+
+  var hours = rangeRows(cs, 14400).slice(0, 12);
+  rows("pa-4h", hours, function (r) {
+    return td(label4h(r.key), "n") + td(fmtPrice(r.hi), "n") + td(fmtPrice(r.lo), "n")
+      + td(fmtPrice(r.hi - r.lo), "n");
+  }, 4);
+
+  if (meta) {
+    var last = cs[cs.length - 1];
+    meta.textContent = CHART.symbol + " · " + days.length + " days · " + hours.length
+      + " 4H windows · last " + fmtPrice(+last.close);
+  }
+}
+
+function loadPriceAction() {
+  var url = REL + "market/candles-v2/?symbol=" + encodeURIComponent(CHART.symbol)
+    + "&timeframe=1h&limit=200";
+  get(url).then(function (d) { paintPriceAction((d && d.candles) || []); })
+    .catch(function () { paintPriceAction([]); });
+}
+
+/* ── live ticker strip ────────────────────────────────────────── */
+function scheduleTicker() {
+  if (TICKER.raf) return;
+  TICKER.raf = requestAnimationFrame(function () { TICKER.raf = 0; paintLiveTicker(); });
+}
+
+function paintLiveTicker() {
+  var el = document.getElementById("live-ticker");
+  if (!el) return;
+  var syms = Object.keys(TICK_DATA).sort();
+  if (!syms.length) {
+    el.innerHTML = '<p class="sub">No live tick data yet.</p>';
+    return;
+  }
+  el.innerHTML = syms.map(function (s) {
+    var d = TICK_DATA[s];
+    var prev = TICK_LAST[s] || d.bid;
+    var chg = d.bid - prev;
+    var pct = prev ? (chg / prev * 100) : 0;
+    var cls = chg >= 0 ? "up" : "down";
+    var sign = chg >= 0 ? "+" : "";
+    return '<div class="ticker-item">'
+      + '<div class="ticker-sym">' + esc(s) + '</div>'
+      + '<div class="ticker-price">' + fmtPrice(d.bid) + '</div>'
+      + '<div class="ticker-change ' + cls + '">' + sign + fmtPrice(chg)
+      + " (" + pct.toFixed(2) + "%)</div></div>";
+  }).join("");
+}
+
+window.njiraOnTick = function (symbol, bid) {
+  if (symbol === CHART.symbol) applyTick(bid);
+  scheduleTicker();
+};
+
+function initChart() {
+  var sel = document.getElementById("chart-symbol");
+
+  Array.prototype.forEach.call(document.querySelectorAll(".chart-head .tf button"), function (b) {
+    b.addEventListener("click", function () {
+      Array.prototype.forEach.call(document.querySelectorAll(".chart-head .tf button"), function (o) {
+        o.classList.remove("on");
+      });
+      b.classList.add("on");
+      CHART.tf = b.getAttribute("data-tf");
+      CHART.tfSec = TFSEC[CHART.tf] || 900;
+      CHART.loadedAt = 0;
+      loadChart(true);
+    });
+  });
+
+  if (sel) {
+    sel.addEventListener("change", function () {
+      CHART.symbol = sel.value;
+      CHART.loadedAt = 0;
+      loadChart(true);
+      loadPriceAction();
+    });
+  }
+
+  var liveBtn = document.getElementById("live-indicator");
+  if (liveBtn) {
+    liveBtn.addEventListener("click", function () {
+      CHART.live = !CHART.live;
+      liveBtn.classList.toggle("paused", !CHART.live);
+      liveBtn.textContent = CHART.live ? "● LIVE" : "○ PAUSED";
+    });
+  }
+
+  window.addEventListener("resize", scheduleDraw);
+
+  get(REL + "symbols/").then(function (d) {
+    var names = (d && d.symbols) || [];
+    if (!sel || !names.length) return;
+    sel.innerHTML = names.map(function (n) {
+      return '<option value="' + esc(n) + '">' + esc(n) + "</option>";
+    }).join("");
+    if (names.indexOf(CHART.symbol) < 0) CHART.symbol = names[0];
+    sel.value = CHART.symbol;
+    loadChart(true);
+    loadPriceAction();
+  }).catch(function () { loadChart(true); loadPriceAction(); });
+}
+
+/* ── refresh: push-driven, 60s fallback ───────────────────────── */
+function refresh() {
+  stamp("last-update");
+  get(LIVE).then(function (d) {
+    paintTicks(d);
+    var cards = d.cards || {};
+    text("signal-count", cards.enabled ? String(cards.count) : "-", cards.count ? "ok" : "");
+    paintLiveTicker();
+  }).catch(onErr("feed-state", "ERROR"));
+  get(REL + "health/").then(paintHealth).catch(onErr("api-state", "DOWN"));
+  loadChart(false);
+}
+
+initChart();
+loadChart(true);
 refresh();
-setInterval(refresh, 15000);
+njiraSubscribe(function () {
+  refresh();
+  loadChart(false);
+});
+setInterval(refresh, 60000);
 {% endblock %}

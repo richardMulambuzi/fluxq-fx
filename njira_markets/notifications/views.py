@@ -71,11 +71,13 @@ def save_notification(address, subject, message):
 
         notification_id = str(uuid.uuid4())
 
-        insert_query = f"""
-            INSERT INTO notifications (id, email, subject, message, timestamp)
-            VALUES ('{notification_id}', '{address}', '{subject}', '{message}', NOW());
-        """
-        client.command(insert_query)
+        # Parameterised insert: an apostrophe in a signal subject used to break
+        # the raw f-string INSERT and silently lose the notification row.
+        client.insert(
+            "notifications",
+            [(notification_id, address, subject, message, datetime.now())],
+            column_names=["id", "email", "subject", "message", "timestamp"],
+        )
 
         return {"success": True, "message": "Notification saved successfully", "id": notification_id}
     except Exception as e:

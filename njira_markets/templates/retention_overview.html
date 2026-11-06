@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block page_title %}Retention - Njira FX{% endblock %}
+{% block page_sub %}data retention management{% endblock %}
+
+{% block body %}
+  <section class="panel">
+    <h2>Retention configuration</h2>
+    <p class="sub">Retention windows are stored in ClickHouse <code>retention_config</code> and enforced by the retention worker.</p>
+    <table>
+      <thead><tr><th>Table</th><th>Retention (days)</th><th>Partitions</th><th>Disk</th><th></th></tr></thead>
+      <tbody id="retention-tables"></tbody>
+    </table>
+  </section>
+  <section class="panel">
+    <h2>Worker health</h2>
+    <div id="retention-health"></div>
+  </section>
+{% endblock %}
+
+{% block page_js %}
+function loadRetention() {
+  get(REL + "retention/config/").then(function (d) {
+    var tables = (d.data && d.data.tables) || [];
+    rows("retention-tables", tables, function (t) {
+      return td(t.display_name || t.table_name)
+        + td(t.retention_days, "n")
+        + td(t.partitions, "n")
+        + td(size(t.bytes_on_disk), "n")
+        + '<td><a class="icon-btn" href="/retention/' + encodeURIComponent(t.table_name) + '/">Manage</a></td>';
+    }, 5);
+  }).catch(onErr("retention-tables", "ERROR"));
+  get(REL + "retention/health/").then(function (d) {
+    var h = d.data || {};
+    var w = h.worker || {};
+    var el = document.getElementById("retention-health");
+    if (el) el.innerHTML = '<p class="sub">Last run: ' + esc(w.last_run_at || "-")
+      + ' &middot; Last success: ' + esc(w.last_success_at || "-")
+      + ' &middot; Errors: ' + esc(w.last_error || "none") + '</p>'
+      + '<p class="sub">Drift: ' + ((h.drift || []).map(function (d) {
+          return esc(d.table) + ' ' + (d.drifting ? '⚠ ' + d.drift_days + 'd' : 'OK');
+        }).join(', ') || 'none') + '</p>';
+  }).catch(function () {});
+}
+loadRetention();
+setInterval(loadRetention, 30000);
+{% endblock %}

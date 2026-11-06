@@ -3,8 +3,8 @@ ClickHouse schema management and query helpers for the provider-aware tick
 pipeline (pepperstone / mock).
 
 Tables are created idempotently (``CREATE TABLE IF NOT EXISTS``) and every DDL
-failure — including the verified ``ACCESS_DENIED`` (error 497) on the ``admin``
-user — is logged and swallowed so the API never crashes over schema issues.
+failure - including the verified ``ACCESS_DENIED`` (error 497) on the ``admin``
+user - is logged and swallowed so the API never crashes over schema issues.
 
 Provider awareness:
     Both tables carry a ``provider String`` column (default ``'pepperstone'``)
@@ -23,13 +23,13 @@ Target database note:
     The ``admin`` user currently LACKS CREATE DATABASE / CREATE TABLE grants on
     the production server (verified error 497 ACCESS_DENIED), so tables default
     to the ``default`` database. The intended production location is
-    ``njra_markets.forex_ticks`` — once grants are fixed, set
+    ``njra_markets.forex_ticks`` - once grants are fixed, set
     ``CLICKHOUSE_TICKS_TABLE=njra_markets.forex_ticks`` (and the trade-history
     equivalent) in the environment; no code change is required.
 
 Query helpers use clickhouse-connect's ``parameters=`` binding (never
 ``settings=``) for safe value substitution. Table names are trusted
-environment configuration and are interpolated directly into the SQL — they
+environment configuration and are interpolated directly into the SQL - they
 are never user input.
 """
 from __future__ import annotations
@@ -73,9 +73,10 @@ CREATE TABLE IF NOT EXISTS {TICKS_TABLE} (
     digits UInt8,
     timestamp DateTime64(3, 'UTC') DEFAULT now64(3)
 )
-ENGINE = ReplacingMergeTree()
+ENGINE = MergeTree()
+PARTITION BY toYYYYMMDD(timestamp)
 ORDER BY (symbol, timestamp)
-TTL timestamp + INTERVAL 60 DAY DELETE
+TTL toDateTime(timestamp) + INTERVAL 90 DAY DELETE
 """
 
 _TRADE_HISTORY_DDL = f"""
@@ -94,10 +95,10 @@ ORDER BY (account_id, timestamp)
 """
 
 # ---------------------------------------------------------------------------
-# Candle table — aggregated OHLC from the candle engine (Phase 1-2).
+# Candle table - aggregated OHLC from the candle engine (Phase 1-2).
 # ponytail: single table with `timeframe` column instead of per-TF tables.
 # Partitioned by day + timeframe for efficient range scans and TTL.
-# TTL: 1D/4H candles 365d, 1H/15M 90d, 5M/1M 30d — enforced via
+# TTL: 1D/4H candles 365d, 1H/15M 90d, 5M/1M 30d - enforced via
 # conditional TTL expressions in DDL; ensure_candle_schema backfills on
 # existing deployments via ALTER TABLE ... MODIFY TTL.
 # Engine: ReplacingMergeTree(updated_at) for idempotent re-inserts
@@ -127,7 +128,7 @@ TTL open_time + INTERVAL 30 DAY DELETE WHERE timeframe IN (60, 300),
 """
 
 # ---------------------------------------------------------------------------
-# Trading signals v2 — enhanced schema from the signal engine (Phase 4).
+# Trading signals v2 - enhanced schema from the signal engine (Phase 4).
 # ponytail: separate table from legacy `trading_signals` to avoid schema
 # migration pain.  Legacy table stays untouched.
 # ---------------------------------------------------------------------------
@@ -156,7 +157,7 @@ ORDER BY (signal_id)
 """
 
 # ---------------------------------------------------------------------------
-# Fair Value Gaps (Phase 3D — m.md §24).
+# Fair Value Gaps (Phase 3D - m.md §24).
 # ponytail: single table keyed by the deterministic fvg_id (ReplacingMergeTree
 # dedupes on full-row replacement, so re-broadcasts just refresh status).
 # ---------------------------------------------------------------------------
@@ -189,7 +190,7 @@ _PROVIDER_COLUMN_DDL = (
 # Idempotent TTL migration for tables created before the 60-day retention policy.
 # Checks system.tables.engine_full for existing TTL to avoid redundant ALTERs.
 _TTL_MIGRATION_DDL = (
-    "ALTER TABLE {table} MODIFY TTL timestamp + INTERVAL 60 DAY DELETE"
+    "ALTER TABLE {table} MODIFY TTL toDateTime(timestamp) + INTERVAL 60 DAY DELETE"
 )
 
 
@@ -198,7 +199,7 @@ def _table_has_ttl(client, table: str) -> bool:
     Return True if the table already has a TTL clause in its engine definition.
 
     Queries system.tables.engine_full which contains the full engine string
-    including TTL. Returns False on any error (defensive — assume no TTL so
+    including TTL. Returns False on any error (defensive - assume no TTL so
     the ALTER will be attempted and any 'already has TTL' error will be
     swallowed).
     """
@@ -215,7 +216,7 @@ def _table_has_ttl(client, table: str) -> bool:
         if result.result_set:
             engine_full = result.result_set[0][0] or ""
             return "TTL" in engine_full.upper()
-    except Exception:  # noqa: BLE001 — defensive, never crash boot
+    except Exception:  # noqa: BLE001 - defensive, never crash boot
         pass
     return False
 
@@ -229,17 +230,17 @@ def _is_access_denied(exc: Exception) -> bool:
 def _ensure_table(client, table: str, ddl: str) -> None:
     """Idempotently create ``table`` and backfill its ``provider`` column.
 
-    Each step is attempted independently and failures are logged — never
-    raised — so a missing grant (e.g. ACCESS_DENIED on ``admin``) degrades
+    Each step is attempted independently and failures are logged - never
+    raised - so a missing grant (e.g. ACCESS_DENIED on ``admin``) degrades
     only the affected table and the API keeps booting.
     """
     try:
         client.command(ddl)
         logger.info("ClickHouse table `%s` ensured", table)
-    except Exception as e:  # noqa: BLE001 — DDL must never crash the pipeline
+    except Exception as e:  # noqa: BLE001 - DDL must never crash the pipeline
         if _is_access_denied(e):
             logger.error(
-                "ClickHouse ACCESS_DENIED creating `%s` — user '%s' lacks "
+                "ClickHouse ACCESS_DENIED creating `%s` - user '%s' lacks "
                 "CREATE TABLE grants; schema will be created once grants are "
                 "fixed. Point CLICKHOUSE_TICKS_TABLE / "
                 "CLICKHOUSE_TRADE_HISTORY_TABLE at the target database "
@@ -258,7 +259,7 @@ def _ensure_table(client, table: str, ddl: str) -> None:
     try:
         client.command(_PROVIDER_COLUMN_DDL.format(table=table))
         logger.info("ClickHouse column `provider` ensured on `%s`", table)
-    except Exception as e:  # noqa: BLE001 — DDL must never crash the pipeline
+    except Exception as e:  # noqa: BLE001 - DDL must never crash the pipeline
         if _is_access_denied(e):
             logger.error(
                 "ClickHouse ACCESS_DENIED adding `provider` to `%s`: %s",
@@ -276,7 +277,7 @@ def _ensure_table(client, table: str, ddl: str) -> None:
         try:
             client.command(_TTL_MIGRATION_DDL.format(table=table))
             logger.info("ClickHouse TTL (60-day retention) ensured on `%s`", table)
-        except Exception as e:  # noqa: BLE001 — DDL must never crash the pipeline
+        except Exception as e:  # noqa: BLE001 - DDL must never crash the pipeline
             if _is_access_denied(e):
                 logger.error(
                     "ClickHouse ACCESS_DENIED adding TTL to `%s`: %s",
@@ -284,7 +285,7 @@ def _ensure_table(client, table: str, ddl: str) -> None:
                     e,
                 )
             else:
-                # Swallow 'already has TTL' or any other error — the table
+                # Swallow 'already has TTL' or any other error - the table
                 # either already has it or will be retried on next boot.
                 logger.warning(
                     "Could not add TTL to `%s` (may already exist): %s", table, e
@@ -304,7 +305,7 @@ def _table_engine(client, table: str) -> str | None:
         )
         if result.result_set:
             return result.result_set[0][0] or ""
-    except Exception:  # noqa: BLE001 — defensive
+    except Exception:  # noqa: BLE001 - defensive
         pass
     return None
 
@@ -320,7 +321,7 @@ def _table_has_rows(client, table: str) -> bool:
             f"SELECT 1 FROM {table} LIMIT 1"
         )
         return bool(result.result_set)
-    except Exception:  # noqa: BLE001 — defensive
+    except Exception:  # noqa: BLE001 - defensive
         return False
 
 
@@ -363,10 +364,10 @@ def _migrate_candles_to_replacing(client) -> None:
             client.command(_CANDLES_DDL)
             logger.info("Recreated empty candles table with ReplacingMergeTree")
 
-    except Exception as e:  # noqa: BLE001 — migration must never crash boot
+    except Exception as e:  # noqa: BLE001 - migration must never crash boot
         if _is_access_denied(e):
             logger.error(
-                "ClickHouse ACCESS_DENIED migrating candles table — user lacks "
+                "ClickHouse ACCESS_DENIED migrating candles table - user lacks "
                 "required grants. Migration will retry on next boot. Error: %s", e
             )
         else:
@@ -377,7 +378,7 @@ def _ensure_candle_ttl(client) -> None:
     """
     Ensure the candles table has the correct conditional TTL expressions.
 
-    Runs ALTER TABLE ... MODIFY TTL on existing deployments. Idempotent —
+    Runs ALTER TABLE ... MODIFY TTL on existing deployments. Idempotent -
     ClickHouse will error if TTL is identical, which we swallow.
     """
     try:
@@ -406,13 +407,13 @@ def _ensure_candle_ttl(client) -> None:
         )
         client.command(ttl_ddl)
         logger.info("Candles table conditional TTL ensured")
-    except Exception as e:  # noqa: BLE001 — TTL migration must never crash boot
+    except Exception as e:  # noqa: BLE001 - TTL migration must never crash boot
         if _is_access_denied(e):
             logger.error(
                 "ClickHouse ACCESS_DENIED adding TTL to candles table: %s", e
             )
         else:
-            # Swallow 'already has TTL' or syntax errors — will retry on next boot
+            # Swallow 'already has TTL' or syntax errors - will retry on next boot
             logger.warning("Could not ensure candles TTL (may already exist): %s", e)
 
 
@@ -434,6 +435,21 @@ def ensure_candle_schema(client) -> None:
             logger.warning("Could not add `provider` column to `%s`: %s", CANDLES_TABLE, e)
 
 
+_USERDETAILS_DDL = """
+CREATE TABLE IF NOT EXISTS userdetails (
+    email String,
+    token String,
+    strategy String,
+    trading String,
+    trading_today String,
+    balance Float32,
+    balance_today Float32,
+    created_at DateTime,
+    started_at DateTime
+) ENGINE = MergeTree() ORDER BY (email)
+"""
+
+
 def ensure_schema(client) -> None:
     """
     Idempotently create the tick, trade-history, and candle tables and ensure
@@ -445,11 +461,12 @@ def ensure_schema(client) -> None:
         (TRADE_HISTORY_TABLE, _TRADE_HISTORY_DDL),
         (SIGNALS_V2_TABLE, _SIGNALS_V2_DDL),
         (FVG_TABLE, _FVG_DDL),
+        ("userdetails", _USERDETAILS_DDL),
     ):
         _ensure_table(client, table, ddl)
 
     # Candles table requires special handling for ReplacingMergeTree migration
-    # and conditional TTL — use dedicated function.
+    # and conditional TTL - use dedicated function.
     ensure_candle_schema(client)
 
 
@@ -495,7 +512,7 @@ def insert_candle_batch(client, candles: list[dict]) -> None:
     except Exception as e:
         if _is_access_denied(e):
             logger.warning(
-                "ClickHouse ACCESS_DENIED inserting candles into `%s` — "
+                "ClickHouse ACCESS_DENIED inserting candles into `%s` - "
                 "user lacks INSERT grants. Candles are cached in memory; "
                 "persist once grants are fixed. Error: %s",
                 CANDLES_TABLE, e,
@@ -619,7 +636,7 @@ def insert_signal_v2(client, signal: dict) -> None:
     except Exception as e:
         if _is_access_denied(e):
             logger.warning(
-                "ClickHouse ACCESS_DENIED inserting signal into `%s` — "
+                "ClickHouse ACCESS_DENIED inserting signal into `%s` - "
                 "user lacks INSERT grants. Signal broadcast via Pusher OK.",
                 SIGNALS_V2_TABLE,
             )
@@ -730,10 +747,10 @@ def insert_fvg_batch(client, fvgs: list[dict]) -> None:
                 "fully_filled", "invalidated",
             ],
         )
-    except Exception as e:  # noqa: BLE001 — best-effort persistence
+    except Exception as e:  # noqa: BLE001 - best-effort persistence
         if _is_access_denied(e):
             logger.warning(
-                "ClickHouse ACCESS_DENIED inserting FVGs into `%s` — "
+                "ClickHouse ACCESS_DENIED inserting FVGs into `%s` - "
                 "user lacks INSERT grants. FVGs broadcast via Pusher OK.",
                 FVG_TABLE,
             )
@@ -749,7 +766,7 @@ def insert_ticks_batch(client, rows) -> None:
 
     * provider-aware (preferred): ``(provider, symbol, bid, ask, spread,
       digits, datetime_ms)``
-    * legacy: ``(symbol, bid, ask, spread, digits, datetime_ms)`` — the
+    * legacy: ``(symbol, bid, ask, spread, digits, datetime_ms)`` - the
       provider defaults to ``"pepperstone"`` (``DEFAULT_PROVIDER``).
 
     ``datetime_ms`` may be an epoch-millisecond int/float or a ``datetime``;
@@ -757,7 +774,7 @@ def insert_ticks_batch(client, rows) -> None:
     the ``DateTime64(3, 'UTC')`` column is populated correctly.
 
     Failures are logged and re-raised so the caller (tick pipeline) can apply
-    its own retry/backoff policy — ticks are never silently dropped.
+    its own retry/backoff policy - ticks are never silently dropped.
     """
     normalized = []
     for row in rows:
@@ -790,7 +807,7 @@ def insert_ticks_batch(client, rows) -> None:
                 "timestamp",
             ],
         )
-    except Exception as e:  # noqa: BLE001 — log and re-raise for caller retry
+    except Exception as e:  # noqa: BLE001 - log and re-raise for caller retry
         logger.error(
             "Failed to insert %d ticks into `%s`: %s",
             len(normalized),
@@ -812,7 +829,7 @@ def get_recent_ticks(
     given, ``AND provider = {prov:String}`` is added to the WHERE clause.
 
     Returns ``[]`` when the table does not exist yet (e.g. schema creation is
-    blocked by missing grants) or the query fails — tick reads are best-effort
+    blocked by missing grants) or the query fails - tick reads are best-effort
     and must never crash the caller.
     """
     where = "symbol = {sym:String}"
@@ -829,7 +846,7 @@ def get_recent_ticks(
     )
     try:
         result = client.query(sql, parameters=parameters)
-    except Exception as e:  # noqa: BLE001 — best-effort read, never crash
+    except Exception as e:  # noqa: BLE001 - best-effort read, never crash
         logger.warning(
             "Could not read recent ticks for %s from `%s`: %s",
             symbol,
@@ -856,11 +873,11 @@ def get_ohlc_bars(
 
     Each dict: ``{time, open, high, low, close}`` where ``time`` is an ISO-8601
     UTC string of the bar's interval start. Interval alignment follows the
-    server timezone (ClickHouse ``toStartOfInterval`` default) — the server is
+    server timezone (ClickHouse ``toStartOfInterval`` default) - the server is
     expected to run UTC.
 
     Returns ``[]`` when the table does not exist yet (e.g. schema creation is
-    blocked by missing grants) or the query fails — OHLC reads are best-effort
+    blocked by missing grants) or the query fails - OHLC reads are best-effort
     and must never crash the caller.
     """
     where = "symbol = {sym:String}"
@@ -885,7 +902,7 @@ def get_ohlc_bars(
     )
     try:
         result = client.query(sql, parameters=parameters)
-    except Exception as e:  # noqa: BLE001 — best-effort read, never crash
+    except Exception as e:  # noqa: BLE001 - best-effort read, never crash
         logger.warning(
             "Could not read OHLC bars for %s from `%s`: %s",
             symbol,
@@ -920,7 +937,7 @@ def get_daily_pnl(
     trade-history query; ``account_id`` stays ``UInt64``).
 
     Returns ``0.0`` when there are no trades today or when the query fails
-    (best-effort — a PnL read must never crash the caller).
+    (best-effort - a PnL read must never crash the caller).
     """
     where = (
         "account_id = {acc:UInt64} "
@@ -935,7 +952,7 @@ def get_daily_pnl(
         result = client.query(sql, parameters=parameters)
         value = result.result_set[0][0]
         return float(value) if value is not None else 0.0
-    except Exception as e:  # noqa: BLE001 — PnL is best-effort
+    except Exception as e:  # noqa: BLE001 - PnL is best-effort
         logger.warning(
             "Could not compute daily PnL for account %s: %s", account_id, e
         )

@@ -1,5 +1,5 @@
 """
-Signal Generation Engine (Phase 4 — improvements.md §31–40).
+Signal Generation Engine (Phase 4 - improvements.md §31–40).
 
 Orchestrates all intelligence engines (structure, liquidity, OB, POC,
 microstructure) to produce BUY / SELL / NO_SIGNAL with transparent
@@ -49,7 +49,7 @@ from forex.analysis.ict_strategies import (  # import side effect registers the 
 )
 from forex.analysis.metrics import METRICS
 from forex.analysis.latency import measure_latency
-# Malaysian SNR course modules — pure functions, no engine imports.
+# Malaysian SNR course modules - pure functions, no engine imports.
 from forex.analysis.engulfing import (
     detect_gap, detect_engulfing, engulfing_entry, find_engulfing_in_gap,
 )
@@ -95,7 +95,7 @@ MIN_RR_RATIO = 0.5
 # rejections are checked on the 3rd candle after the level-forming candle, and
 # the 15M breakout must align with the 4H rejection direction.
 # Note: closes within 0.1% of each other form ONE level whose price is the most
-# recent close — which reduces to "the most recent qualifying close" when only
+# recent close - which reduces to "the most recent qualifying close" when only
 # the most recent level per side is kept (spec design §1).
 SNR_TOUCH_PCT = 0.0005     # 0.05% tolerance on candle-low/high touching a level
 SNR_CLEAN_PCT = 0.001      # clean rejection = close beyond level by > 0.1%
@@ -111,7 +111,7 @@ SNR_BOOK_MAX_SCAN = 10  # max candles to scan forward for rejection validation
 # M15 and above"; p.67 table FRESH SNR → BREAKOUT → TAKE PROFIT.
 TP_LEVEL_LOOKBACK = 3
 # An SNR level only trades while its N+3 rejection still sits inside the last
-# ``SNR_H4_RECENT_BARS`` closed 4H candles — the same recency _evaluate_snr
+# ``SNR_H4_RECENT_BARS`` closed 4H candles - the same recency _evaluate_snr
 # enforces.  Freshness therefore only ever breaks ties between LIVE levels, it
 # can never hand a stale (and therefore untradable) level to the analyzer.
 SNR_H4_RECENT_BARS = 2
@@ -122,7 +122,7 @@ SNR_H4_RECENT_BARS = 2
 SNR_MIN_STOP_PIPS = 10.0
 # A retest (QML peak / flipped-SNR retest) must be happening at the LIVE EDGE
 # for the setup to be tradeable.  If the retest is older than this many 15M
-# candles, the entry price is stale — on fast markets (gold) it was 30–46 pips
+# candles, the entry price is stale - on fast markets (gold) it was 30–46 pips
 # from the current price, a fabricated fill.  2 bars ≈ 30 minutes.
 SNR_RETEST_MAX_AGE = 2
 # Same live-edge requirement for the core SNR's 15M breakout: the breakout close
@@ -145,7 +145,7 @@ SNR_MIN_RR = 1.5
 STRUCTURAL_LOOKBACK = 20
 # How many 15M candles after an engulfing closes we wait for price to RETEST
 # the engulfing zone and reject from it before entering (book p.49 step 4 /
-# p.73 step 5 — "ENTER AT RETEST OF LTF ENGULFING ZONE").
+# p.73 step 5 - "ENTER AT RETEST OF LTF ENGULFING ZONE").
 ENGULFING_RETEST_WINDOW = 6
 MALAYSIAN_CONF_BASE = 50.0
 MALAYSIAN_CONF_CLEAN = 25.0
@@ -159,7 +159,7 @@ SNR_TREND_H1_LOOKBACK = 20
 
 # ── Analyzer roster (feature-flagged) ───────────────────────────────────
 
-#: Every analyzer the family contains.  Disabling one does not remove it —
+#: Every analyzer the family contains.  Disabling one does not remove it -
 #: the code and its tests stay, so a flag can be flipped back on.
 MALAYSIAN_ANALYZERS: tuple[str, ...] = (
     "snr", "engulfing", "marriage", "breakout", "flip", "qml", "confluence",
@@ -195,7 +195,7 @@ def enabled_malaysian_analyzers() -> frozenset[str]:
     """
     The analyzers allowed to emit a signal, from ``SNR_MALAYSIAN_ANALYZERS``.
 
-    Unknown tokens (including ``all`` — the roster has no such analyzer, list
+    Unknown tokens (including ``all`` - the roster has no such analyzer, list
     names explicitly) are warned about and dropped.  An empty value falls back
     to the safe default silently; a value with tokens but no
     recognised names falls back with a warning so the fallback is never silent.
@@ -218,7 +218,7 @@ def enabled_malaysian_analyzers() -> frozenset[str]:
     if valid:
         return frozenset(valid)
     logger.warning(
-        "SNR_MALAYSIAN_ANALYZERS=%r has no valid analyzers — falling back to %s",
+        "SNR_MALAYSIAN_ANALYZERS=%r has no valid analyzers - falling back to %s",
         raw, sorted(MALAYSIAN_ENABLED_ANALYZERS_DEFAULT),
     )
     return frozenset(MALAYSIAN_ENABLED_ANALYZERS_DEFAULT)
@@ -249,7 +249,7 @@ SNR_STALE_BARS = 2
 SMC_STRATEGY_KEY = "smc"
 # Home sessions per symbol (looked up case-insensitively).  AUDJPY is an Asia
 # instrument, so it trades in tokyo + sydney; every other symbol defaults to
-# SESSION_ALLOWED_DEFAULT, the london/newyork overlap (12:00-16:00 UTC) — the
+# SESSION_ALLOWED_DEFAULT, the london/newyork overlap (12:00-16:00 UTC) - the
 # prime-liquidity window for FX and metals.  A single flat allow-list would
 # block the whole NY session on the engine's default EURUSD, inverting the
 # intent of the course rule.
@@ -262,7 +262,7 @@ SESSION_ALLOWED_DEFAULT: tuple[str, ...] = ("london", "newyork")
 # Minimum d1 candles before the storyline gate is trusted: 2 weekly candles.
 STORYLINE_MIN_D1 = 10
 
-# ── Diagnostic funnel (measurement only — changes no trading behaviour) ───
+# ── Diagnostic funnel (measurement only - changes no trading behaviour) ───
 # Counts where SNR-family setups die so a backtest run can be tuned on evidence
 # instead of guesswork.  Module-level so the backtest driver can reset it once
 # per run and dump it at the end; every counter is a plain ``+= 1``.
@@ -274,7 +274,7 @@ FUNNEL_STAGES: tuple[str, ...] = (
     "h4_rejection_stale",   # core-SNR rejection older than the last 2 H4 bars
     "session_dropped",      # entry outside the home sessions
     "storyline_dropped",    # change-of-storyline gate
-    # Book rules 3/4/5 — "NO VALIDATION, NO TRADE"
+    # Book rules 3/4/5 - "NO VALIDATION, NO TRADE"
     "validation_dropped",   # rejection candle is neither engulfing nor pin bar
     "body_first_dropped",   # first touch of the level was a BODY, not a wick
     "rule3_dropped",        # 2nd candle closed back beyond the SNR level
@@ -347,7 +347,7 @@ class SignalDraft:
     entry_zone_high: float = 0.0
     confidence: float = 0.0
     # Carries the float scoring terms plus nested context (analyzer, levels,
-    # session, storyline) — the non-float entries are ignored by the sums.
+    # session, storyline) - the non-float entries are ignored by the sums.
     evidence: dict[str, Any] = field(default_factory=dict)
     explanation_parts: list[str] = field(default_factory=list)
     risk_reward: float = 0.0
@@ -426,6 +426,7 @@ class SignalEngine:
         context_engine: MarketContextEngine | None = None,
         retest_engine: RetestEngine | None = None,
         quality_gate: "QualityGate | None" = None,
+        lifecycle: SignalLifecycleManager | None = None,
     ) -> None:
         self._cache = cache
         # Careful: the caller may pass still-empty dicts that get populated AFTER
@@ -450,10 +451,16 @@ class SignalEngine:
         self._min_confidence = min_confidence
         self._min_rr = min_rr
         self._noise_floor = noise_floor
-        self._lifecycle = SignalLifecycleManager()
+        # A shared lifecycle keeps tracked setups alive across per-strategy
+        # engines; only the engine that created it may publish it globally.
+        self._lifecycle = (
+            lifecycle if lifecycle is not None else SignalLifecycleManager()
+        )
         self._primed_for: str | None = None
-        from forex.analysis.signal_lifecycle import set_global_lifecycle
-        set_global_lifecycle(self._lifecycle)
+        if lifecycle is None:
+            from forex.analysis.signal_lifecycle import set_global_lifecycle
+
+            set_global_lifecycle(self._lifecycle)
         self._contradiction = ContradictionEngine()
         self._polisher = SignalPolisher(
             min_confidence=self._min_confidence,
@@ -462,10 +469,13 @@ class SignalEngine:
             quality_gate=self._quality_gate,
             contradiction=self._contradiction,
         )
-        # Dynamic-RR engine (trade.md §3) — RR derived from signal strength.
+        # Dynamic-RR engine (trade.md §3) - RR derived from signal strength.
         self._rr_service = RRService()
         self._recent_signals: list[dict] = []
         self._last_strategy_reports: dict[str, list[StrategyReport]] = {}
+        # One engine per strategy mode: each keeps its own timeframe-keyed
+        # sub-engines, so no strategy inherits state primed by another.
+        self._mode_engines: dict[str, SignalEngine] = {}
 
     def preview_malaysian(self, symbol: str, forming: dict) -> list[SignalDraft]:
         """Drafts the gates would test if the still-open ``forming`` bar closed now.
@@ -516,7 +526,7 @@ class SignalEngine:
         ``skip_status``: when True, skip the per-strategy status reports
         (``for_signals=False``).  Those reports only feed the UI strategy
         panel (§45) and re-run the same confluence/MTF analysis the signal
-        path below performs — pure 2x compute during a backtest replay.  The
+        path below performs - pure 2x compute during a backtest replay.  The
         backtest engine passes ``skip_status=True``; live evaluation keeps the
         default so the UI still gets its status reports.
         """
@@ -544,7 +554,7 @@ class SignalEngine:
             ok, issues = self._quality_gate.check_data_quality(symbol, None)
             if not ok:
                 logger.warning(
-                    "[SIGNAL] %s NO SIGNAL — data quality gate failed: %s",
+                    "[SIGNAL] %s NO SIGNAL - data quality gate failed: %s",
                     symbol, issues,
                 )
                 return []
@@ -558,51 +568,65 @@ class SignalEngine:
             strategy_cls = StrategyRegistry.get(mode)
             if strategy_cls is None:
                 logger.warning(
-                    "[SIGNAL] %s unknown strategy mode '%s' — skipped", symbol, mode
+                    "[SIGNAL] %s unknown strategy mode '%s' - skipped", symbol, mode
                 )
                 continue
             # Run the strategy for status/reporting (feeds get_strategy_reports,
             # UI §45 and strategy-agreement §21). Status must never break signal
             # production, so failures are swallowed and logged.
             # ponytail: status path re-runs the confluence/MTF analysis that the
-            # legacy builder below also runs — 2x in-memory compute per candle.
+            # legacy builder below also runs - 2x in-memory compute per candle.
             # The backtest engine passes skip_status=True to avoid this; live
             # evaluation keeps it so the UI strategy panel (§45) stays populated.
             if not skip_status:
                 try:
                     report = strategy_cls().evaluate(symbol, context, self, for_signals=False)
                     self._last_strategy_reports[symbol].append(report)
-                except Exception as exc:  # noqa: BLE001 — status must never break signals
+                except Exception as exc:  # noqa: BLE001 - status must never break signals
                     logger.warning(
                         "[SIGNAL] %s strategy '%s' status failed: %s", symbol, mode, exc
                     )
-            # Signal creation stays in SignalEngine via the legacy builders.
+            # Signal creation runs on the mode's own engine.
             if mode == "Moving_averages":
-                # MTF alignment needs 1H+ context — skip on 1M/5M closes so we
-                # don't run the expensive MTF strategy on every low-TF candle.
+                # MTF alignment needs 1H+ context, so skip on 1M/5M closes and
+                # avoid running the expensive MTF strategy on every low-TF
+                # candle.
                 if closed_tf in (60, 300):
                     continue
-                all_signals.extend(self._evaluate_mtf(symbol))
+                all_signals.extend(
+                    self._evaluate_mode_signals(
+                        self._engine_for_mode(mode), mode, symbol
+                    )
+                )
             elif mode.startswith("ict_"):
                 # ICT/SMC premium combo: emit via the generic combo builder.
                 if closed_tf not in (60, 300):
-                    all_signals.extend(self._evaluate_ict_strategy(symbol, mode))
+                    all_signals.extend(
+                        self._evaluate_mode_signals(
+                            self._engine_for_mode(mode), mode, symbol
+                        )
+                    )
             elif mode == "malysian":
-                # Malaysian SNR needs a 4H rejection + an aligned 15M breakout.
-                # On 1M/5M closes there is no new 15M/4H bar to evaluate, so
-                # skip the expensive SNR build — the next 15M close
-                # re-evaluates it.  This is the single biggest backtest win:
-                # the engine fires _on_candle_close once per timeframe, and
-                # without this gate the SNR path ran on every 1M/5M close too.
+                # Malaysian SNR needs a 4H rejection and an aligned 15M
+                # breakout. On 1M/5M closes there is no new 15M/4H bar to
+                # evaluate, so the next 15M close re-evaluates it.
                 if closed_tf in (60, 300):
                     continue
-                all_signals.extend(self._evaluate_snr(symbol))
+                all_signals.extend(
+                    self._evaluate_mode_signals(
+                        self._engine_for_mode(mode), mode, symbol
+                    )
+                )
 
         # Additive SMC confluence: structure bias + order blocks + FVGs.
         if closed_tf not in (60, 300) and self._structure and self._obs and self._fvgs:
             all_signals.extend(self._evaluate_confluence(symbol))
 
         if not all_signals:
+            logger.info(
+                "[SIGNAL] %s no candidates (modes=%s tf=%s reconfirmed=%d)",
+                symbol, modes, closed_tf, len(reconfirmed),
+            )
             return []
 
         # De-duplicate by signal_id (a re-confirmed signal may also be returned
@@ -613,7 +637,7 @@ class SignalEngine:
         unique_signals = list(unique.values())
 
         # Attribution: every signal names the strategy(ies) it came from. The
-        # MTF lifecycle key is stored lowercase ("moving_averages") — surface
+        # MTF lifecycle key is stored lowercase ("moving_averages") - surface
         # the canonical registry name here.
         for s in unique_signals:
             if not s.source_strategies:
@@ -635,8 +659,44 @@ class SignalEngine:
             return "Moving_averages"
         return strategy_field
 
-    @staticmethod
-    def _merge_combined(signals: list[Signal]) -> list[Signal]:
+    def _engine_for_mode(self, mode: str) -> "SignalEngine":
+        """Return the dedicated engine for ``mode``, created on first use.
+
+        Strategies share the candle cache, the lifecycle and the read-only
+        context engines, but never each other's timeframe-keyed sub-engines,
+        so one strategy cannot leave primed state behind for the next.
+        """
+        engine = self._mode_engines.get(mode)
+        if engine is None:
+            engine = SignalEngine(
+                self._cache,
+                scoring_weights=self._weights,
+                min_confidence=self._min_confidence,
+                min_rr=self._min_rr,
+                noise_floor=self._noise_floor,
+                volume_profile_engine=self._volume_profile,
+                context_engine=self._context_engine,
+                retest_engine=self._retest,
+                quality_gate=self._quality_gate,
+                lifecycle=self._lifecycle,
+            )
+            self._mode_engines[mode] = engine
+        return engine
+
+    def _evaluate_mode_signals(
+        self, engine: "SignalEngine", mode: str, symbol: str
+    ) -> list[Signal]:
+        """Build one mode's signals on that mode's own engine."""
+        if engine._primed_for != symbol:
+            engine._primed_for = None
+            engine._prime_engines(symbol)
+        if mode == "Moving_averages":
+            return engine._evaluate_mtf(symbol)
+        if mode == "malysian":
+            return engine._evaluate_snr(symbol)
+        return engine._evaluate_ict_strategy(symbol, mode)
+
+    def _merge_combined(self, signals: list[Signal]) -> list[Signal]:
         """Merge same symbol+direction signals into one combined attribution."""
         # Canonical display order for the source list (spec: malysian first).
         canonical_order = ("malysian", "Moving_averages")
@@ -711,12 +771,12 @@ class SignalEngine:
                 )
                 METRICS.increment("signals_invalidated")
                 reconfirmed.append(sig)
-            else:  # WAIT — leave held
+            else:  # WAIT - leave held
                 continue
         return reconfirmed
 
     def _evaluate_mtf(self, symbol: str) -> list[Signal]:
-        """Run MultiTimeframeStrategy and produce a Signal — same validation as confluence."""
+        """Run MultiTimeframeStrategy and produce a Signal - same validation as confluence."""
         from forex.mtf_strategy import MultiTimeframeStrategy
         mtf = MultiTimeframeStrategy(self._context_engine)
         direction, confidence, breakdown = mtf.check_market_alignment_with_score(symbol)
@@ -754,9 +814,9 @@ class SignalEngine:
                 ]
                 return [held]
 
-        # PASS path — continue with dedup / create / contradiction
+        # PASS path - continue with dedup / create / contradiction
         # Dedup: update the held setup instead of creating a duplicate
-        # (improve.md §29, §32 — cooldown by setup identity).
+        # (improve.md §29, §32 - cooldown by setup identity).
         existing = self._lifecycle.find_active_setup(symbol, direction, "moving_averages")
         if existing is not None:
             existing.entry = entry
@@ -797,7 +857,7 @@ class SignalEngine:
         ]
         METRICS.increment("signals_generated")
 
-        # Contradiction analysis — reuse polisher's report if present to avoid double compute.
+        # Contradiction analysis - reuse polisher's report if present to avoid double compute.
         contra_report = result.contradiction_report
 
         signal.confidence_evidence["contradiction"] = contra_report.to_dict()
@@ -834,7 +894,7 @@ class SignalEngine:
         """
         tier = Signal.classify_strength(confidence)
         aligned = [f"{tf} {v}" for tf, v in breakdown.items() if v in ("BUY", "SELL")]
-        lines = [f"{direction} — {tier} MTF SMA alignment "
+        lines = [f"{direction} - {tier} MTF SMA alignment "
                  f"(confidence {confidence:.0f}/100)"]
         lines.append("")
         lines.append("Why?")
@@ -872,7 +932,7 @@ class SignalEngine:
             return None
         last = candles[-1]
         entry = last["close"]
-        # ponytail: percentage-based SL/TP — works for forex (1.10), indices (20000), gold (2300)
+        # ponytail: percentage-based SL/TP - works for forex (1.10), indices (20000), gold (2300)
         sl_pct = 0.003   # 0.3%
         tp_pct = 0.006   # 0.6%  → R:R = 2.0
         sl_pip = entry * sl_pct
@@ -1069,7 +1129,7 @@ class SignalEngine:
             # direction); retest evidence is already folded in by the helper.
             for draft in (draft,):
                 # Polish: run all threshold/quality/contradiction filters in one place.
-                # Confluence path skips min_confidence (only enforces noise_floor) —
+                # Confluence path skips min_confidence (only enforces noise_floor) -
                 # matches original behavior where sub-60-confidence drafts emit as WEAK/RISKY.
                 market_state = self._build_market_state(symbol, draft.direction, draft.evidence)
                 result = self._polisher.polish(
@@ -1088,21 +1148,21 @@ class SignalEngine:
                     contra_report = result.contradiction_report
 
                     if qg_report is not None:
-                        # Quality gate failure — reuse existing helper.
+                        # Quality gate failure - reuse existing helper.
                         held = self._hold_quality_gate_waiting(
                             symbol, draft.direction, draft.entry, draft.stop_loss,
                             draft.take_profit, draft.confidence, draft.evidence,
                             self._build_explanation(draft), "malysian", qg_report,
                         )
                     elif contra_report is not None and contra_report.recommendation == "WAIT":
-                        # Contradiction WAIT — use dedicated helper.
+                        # Contradiction WAIT - use dedicated helper.
                         held = self._hold_contradiction_waiting(
                             symbol, draft.direction, draft.entry, draft.stop_loss,
                             draft.take_profit, draft.confidence, draft.evidence,
                             self._build_explanation(draft), "malysian", contra_report,
                         )
                     else:
-                        # Should not happen — HOLD only from quality_gate or contradiction WAIT
+                        # Should not happen - HOLD only from quality_gate or contradiction WAIT
                         continue
 
                     # Attach polish trace for auditability
@@ -1115,7 +1175,7 @@ class SignalEngine:
                     signals.append(held)
                     continue
 
-                # PASS path — attach polish trace and continue with dedup / create / contradiction
+                # PASS path - attach polish trace and continue with dedup / create / contradiction
                 draft.evidence["polish_trace"] = [
                     {"filter_name": e.filter_name, "passed": e.passed, "reason": e.reason}
                     for e in result.trace
@@ -1125,7 +1185,7 @@ class SignalEngine:
                 if result.quality_gate_report is not None:
                     draft.evidence["quality_gate"] = result.quality_gate_report.to_dict()
 
-                # Contradiction analysis — reuse polisher's report if present to avoid double compute.
+                # Contradiction analysis - reuse polisher's report if present to avoid double compute.
                 contra_report = result.contradiction_report
 
                 try:
@@ -1167,7 +1227,7 @@ class SignalEngine:
                     _write_card = None
 
                 # ── 6. Dedup: update held setup instead of creating a duplicate ─
-                # (improve.md §29, §32 — cooldown by setup identity). A held setup
+                # (improve.md §29, §32 - cooldown by setup identity). A held setup
                 # (WAITING/CONFIRMED/...) is refreshed in place; the WAITING
                 # re-evaluation in _re_evaluate_waiting() handles its transition.
                 existing = self._lifecycle.find_active_setup(symbol, draft.direction, SMC_STRATEGY_KEY)
@@ -1216,7 +1276,7 @@ class SignalEngine:
                 signal.confidence_evidence["contradiction"] = contra_report.to_dict()
 
                 if contra_report.recommendation == "WAIT":
-                    # Hold the setup in WAITING — do not force BUY/SELL (m.md §38)
+                    # Hold the setup in WAITING - do not force BUY/SELL (m.md §38)
                     reason = f"Contradiction engine → WAIT ({contra_report.severity}, net={contra_report.net_confidence:.0f})"
                     # Surface profile-specific contradictions in the WAIT reason (§39)
                     profile_reasons = [
@@ -1325,7 +1385,7 @@ class SignalEngine:
         "low", "close"}``; the cache carries datetimes plus extra keys.  Candles
         without a usable timestamp are dropped rather than guessed.
 
-        Pure performance cache — output is identical to converting from scratch.
+        Pure performance cache - output is identical to converting from scratch.
         """
         if not candles:
             return []
@@ -1390,7 +1450,7 @@ class SignalEngine:
         The last ``max_levels`` A/V SNR TRENDLINE levels of ``kind``, OLDEST FIRST.
 
         Same pair test as the single-level scan, but the walk keeps going past
-        the first hit instead of stopping — :mod:`forex.analysis.marriage` needs
+        the first hit instead of stopping - :mod:`forex.analysis.marriage` needs
         two SNRs of the same kind to marry them into one sloped trendline.
         ``kind="resistance"`` (A shape): a bullish candle (close > open) whose
         NEXT candle is bearish (close < open) anchors ``(t_i, close_i)`` and
@@ -1461,7 +1521,7 @@ class SignalEngine:
         Value of ``line`` extrapolated to ``candle``'s open_time.
 
         Linear extension of the two anchor points: ``y1 + slope * (t - t1)``.
-        Accepts either candle shape — cache candles (``datetime``) and the pure
+        Accepts either candle shape - cache candles (``datetime``) and the pure
         course modules' candles (epoch float) both work.
         """
         t = cls._epoch(candle.get("open_time"))
@@ -1478,7 +1538,7 @@ class SignalEngine:
 
         A MISS is the course's level-validation rule: after the level forms
         (second anchor) price moves away and the candles in between never come
-        back to the line — a real "no demand / no supply" level.  The rejection
+        back to the line - a real "no demand / no supply" level.  The rejection
         candle itself is excluded (it is the one that DOES touch).
 
         Touch test mirrors :meth:`_snr_check_rejection`: support counts a touch
@@ -1550,7 +1610,7 @@ class SignalEngine:
         "First touch is candle's body not the wick.  So, it is INVALID setup."
         Returns True only when the FIRST candle that tagged the line closed
         beyond it; a wick-only first touch (a prior touch, not a body break) is
-        allowed.  Only the first touch decides — later tags are irrelevant.
+        allowed.  Only the first touch decides - later tags are irrelevant.
         """
         is_support = level["kind"] == "support"
         for i in range(level["index"] + 1, min(upto, len(candles) - 1) + 1):
@@ -1572,7 +1632,7 @@ class SignalEngine:
         cls, candles: list[dict], index: int, direction: str,
     ) -> "Optional[str]":
         """
-        Book rule 3 — "NO VALIDATION, NO TRADE" (p.46, p.73 step 2).
+        Book rule 3 - "NO VALIDATION, NO TRADE" (p.46, p.73 step 2).
 
         The rejection candle must be an ENGULFING (same-direction body engulf,
         via the course's own :func:`detect_engulfing`) or a PIN BAR (wick >= 2x
@@ -1605,7 +1665,7 @@ class SignalEngine:
         must not close back beyond the SNR level.
 
         Returns ``(holds, pending)``.  ``pending`` is True when the next candle
-        has not printed yet — the rejection candle is usually the most recent
+        has not printed yet - the rejection candle is usually the most recent
         closed 4H bar, and an unconfirmed second candle must not veto the setup
         (:meth:`_snr_stale` then bounds how long the setup may live instead).
         """
@@ -1624,12 +1684,12 @@ class SignalEngine:
     ) -> "Optional[dict]":
         """
         The level of ``kind`` to trade: the most recent LIVE one, preferring a
-        FRESH level (book rule 2 — a fresh SNR holds liquidity).
+        FRESH level (book rule 2 - a fresh SNR holds liquidity).
 
         "Live" means its N+3 rejection still sits in the last
         ``SNR_H4_RECENT_BARS`` closed candles, so preferring freshness can never
         promote a level whose rejection _evaluate_snr would drop as stale.
-        The rejection candle must actually EXIST (``index + offset < len``) —
+        The rejection candle must actually EXIST (``index + offset < len``) -
         otherwise a level forming near the end of the series has no rejection
         yet and cannot be traded.  Returns None when no live level of that kind
         exists.
@@ -1709,8 +1769,8 @@ class SignalEngine:
 
         ``probe`` is the candle whose time the lines are extrapolated to (the
         entry candle); ``upto`` bounds which candles may have formed the levels
-        (never the entry itself — no look-ahead).  Returns the closest
-        ``(line_value, fresh, level)`` among FRESH levels only — the book takes
+        (never the entry itself - no look-ahead).  Returns the closest
+        ``(line_value, fresh, level)`` among FRESH levels only - the book takes
         profit at the next *fresh* SNR, so an unfresh level is not a valid
         target.  Returns None when no fresh level sits beyond the entry (the
         setup is then not tradable under the strict book).
@@ -1776,7 +1836,7 @@ class SignalEngine:
                 theoretical_tp = max(theoretical_tp, structural_level)
 
         # Reachability filter: simplified first-passage probability for the
-        # driftless case — P(hit TP before SL) ≈ risk / (risk + reward).
+        # driftless case - P(hit TP before SL) ≈ risk / (risk + reward).
         # Require P > 0.3 for viability; reduce target when breached.
         reward = abs(theoretical_tp - entry)
         if reward > 0:
@@ -1821,13 +1881,13 @@ class SignalEngine:
         cls, m15: list[dict], level: dict, direction: str, not_before: float,
     ) -> "Optional[dict]":
         """
-        M15 ENGULFING ZONE + BREAKOUT + RETEST — the book's LTF confirmation.
+        M15 ENGULFING ZONE + BREAKOUT + RETEST - the book's LTF confirmation.
 
         Book p.73 "5 Action Plans", the canonical summary of the method:
 
-            3) Price Breakout  — *HTF refinement: Go down one time frame
+            3) Price Breakout  - *HTF refinement: Go down one time frame
                lower.  LTF breakout pattern with EG zone inside HTF zone.*
-            5) Entry Confirmation — *Retest of LTF EG zone.*
+            5) Entry Confirmation - *Retest of LTF EG zone.*
 
         and p.16 "HEAR THIS!": once the HTF has rejected off its SNR, *"JUST
         GO TO LOWER TIMEFRAME AND IDENTIFY A BREAKOUT TO ENTER POSITION."*
@@ -1844,7 +1904,7 @@ class SignalEngine:
         an open/close gap.  Both were measured: entering at the bare next-open
         instead of the retest "lost 0-for-9 across the 2021+2022 backtests".
 
-        Scanning BACKWARD from the live edge is what keeps the signal current —
+        Scanning BACKWARD from the live edge is what keeps the signal current -
         it always resolves to the zone/breakout/retest the market is printing
         now, never one from hours ago.
 
@@ -1947,15 +2007,15 @@ class SignalEngine:
         ``candle_index`` / ``open_time`` / ``clean`` (close beyond the line by
         > 0.1%) /         ``validated`` (True = a MISS validated the level; False =
         aggressive cSNR, price had already tagged the level before this
-        rejection).  Both are tradable — the course allows either — but a
+        rejection).  Both are tradable - the course allows either - but a
         validated level carries more supporting weight.
 
         The returned dict also carries the book's hard filters so the caller can
         drop the setup and count it: ``validation`` ("engulfing" / "pin_bar" /
-        None — rule 3, NO VALIDATION NO TRADE), ``body_first`` (the first touch
-        of the level was a body — p.16), ``rule3_ok`` / ``rule3_pending`` (the
-        2nd candle after the touch must not close beyond the level — p.20) and
-        ``fresh`` (no wick ever pierced the level — p.15).
+        None - rule 3, NO VALIDATION NO TRADE), ``body_first`` (the first touch
+        of the level was a body - p.16), ``rule3_ok`` / ``rule3_pending`` (the
+        2nd candle after the touch must not close beyond the level - p.20) and
+        ``fresh`` (no wick ever pierced the level - p.15).
         """
 
         if not level or not candles or direction.upper() not in ("BUY", "SELL"):
@@ -2007,7 +2067,7 @@ class SignalEngine:
 
         BUY (support/V): validation candle's LOW touched the line and its CLOSE
         is back above it.  SELL (resistance/A): HIGH touched, CLOSE back below.
-        Strict body test on the sloped line value — no tolerance, no engulfing /
+        Strict body test on the sloped line value - no tolerance, no engulfing /
         pin-bar requirement.  Fresh filter: the level only validates on a MISS
         (no wick touched it between formation and c+2, via :meth:`_snr_miss`).
         Returns the validation dict or None.
@@ -2051,7 +2111,7 @@ class SignalEngine:
         next bearish open; V-shape support = bearish close → next bullish open;
         wicks ignored by construction).  Step 2 validates at c+2 via
         :meth:`_snr_book_validation` with the MISS fresh filter.  Runs alongside
-        the core N+3 + M15 flow and marriage — neither is touched.  Entry is the
+        the core N+3 + M15 flow and marriage - neither is touched.  Entry is the
         validation close, SL the validation wick (floored at SNR_MIN_STOP_PIPS),
         TP a 2R placeholder that :meth:`_apply_strength_rr` re-derives.
         """
@@ -2155,11 +2215,11 @@ class SignalEngine:
             draft.explanation_parts = [
                 f"book Step 1: 4H {level['kind']} ({level['y1']:.5f} → {level['y2']:.5f})",
                 f"book Step 2: c+2 wick touch + body close back at {hit['price']:.5f}",
-                f"fresh MISS — no wick touched the level since formation",
+                f"fresh MISS - no wick touched the level since formation",
             ]
             # Structural TP cap: nearest swing beyond entry so _apply_strength_rr
             # never projects past real structure (Oct 2 SELL lesson: fixed 2R
-            # TP 4017 never hit, price bottomed 4066 — cap at structure instead).
+            # TP 4017 never hit, price bottomed 4066 - cap at structure instead).
             tp_kind = "support" if direction == "SELL" else "resistance"
             structural = self._find_structural_level(h4, tp_kind, entry)
             if structural is not None:
@@ -2170,7 +2230,7 @@ class SignalEngine:
                     "source": "structural",
                 }
                 # Thin structure: nearest swing sits inside the 1.5R floor, so
-                # the book target has no structural room — tag it (no scoring
+                # the book target has no structural room - tag it (no scoring
                 # change) so reviewers/consumers know the TP is a floor, and
                 # the 1R-partial + breakeven is what protects the trade.
                 cap_dist = abs(entry - structural["price"])
@@ -2215,12 +2275,12 @@ class SignalEngine:
     ) -> "Optional[float]":
         """
         Book stop: below the LOWER LOW for a buy, above the HIGHER HIGH for a
-        sell — a STRUCTURAL swing, not the retest candle's wick.
+        sell - a STRUCTURAL swing, not the retest candle's wick.
 
         Reuses the core setup's stop logic (:meth:`_snr_swing` with a
         last-10-candles fallback) so every analyzer places a stop of meaningful
-        size.  The retest-wick "stop" was a fraction of a pip — well inside one
-        M15 candle's noise — which collapsed the win rate to near-zero.  Returns
+        size.  The retest-wick "stop" was a fraction of a pip - well inside one
+        M15 candle's noise - which collapsed the win rate to near-zero.  Returns
         None when no valid stop can be placed (swing already past entry).
         """
         swing_kind = "low" if direction == "BUY" else "high"
@@ -2255,7 +2315,7 @@ class SignalEngine:
         Build a SignalDraft from a confirmed 4H rejection, verified on 15M.
 
         TOP-DOWN, THE WAY THE BOOK READS IT: the HIGHER timeframe (4H) carries
-        the analysis — the SNR level and its N+3 rejection, already validated by
+        the analysis - the SNR level and its N+3 rejection, already validated by
         :meth:`_snr_check_rejection` and :meth:`_snr_book_gate`.  The LOWER
         timeframe (15M) does the verification, the confirmation and the entry:
         :meth:`_snr_m15_confirmation` looks BACKWARD from the live edge for the
@@ -2265,7 +2325,7 @@ class SignalEngine:
         ARCHITECTURE FIX: this used to build a SECOND trendline from 15M candles
         and enter on a BREAKOUT of it, i.e. it did its "analysis" on the entry
         timeframe and chased price.  Measured on XAGUSD that scored a 7-43% win
-        rate.  MARRIAGE — the only setup with a real edge — analyses on 4H and
+        rate.  MARRIAGE - the only setup with a real edge - analyses on 4H and
         enters on an M15 wick rejection; the core SNR now does the same.
 
         Why the backward scan keeps signals current: it always resolves to the
@@ -2274,14 +2334,14 @@ class SignalEngine:
         and a stale breakout then shadowed every later tradeable one (~85% of
         valid setups were dropped).
 
-        ENTRY — the open of the candle right after the 15M rejection.  SL is the
+        ENTRY - the open of the candle right after the 15M rejection.  SL is the
         most recent 15M swing low/high before that entry (a structural stop, never
         the rejection wick), floored at SNR_MIN_STOP_PIPS.  TP is the NEXT fresh
         SNR level in the trade direction (book rule 1).  Returns ``None`` when any
         step of the sequence is incomplete.
         """
         direction = rej["direction"]
-        # The 4H SNR level IS the decision level — no second M15 trendline.
+        # The 4H SNR level IS the decision level - no second M15 trendline.
         h4_level = rej["trendline"]
         rej_time = self._epoch(rej.get("open_time")) or 0.0
 
@@ -2291,7 +2351,7 @@ class SignalEngine:
         entry_index = int(conf["entry_index"])
         if entry_index >= len(m15):
             return None
-        # The fill must happen at the live edge — an entry too far back is a
+        # The fill must happen at the live edge - an entry too far back is a
         # stale price the market no longer trades at.
         if entry_index < len(m15) - SNR_BREAKOUT_MAX_AGE:
             return None
@@ -2338,7 +2398,7 @@ class SignalEngine:
         # before the 4H rejection.  The entry moved later (it is now the M15
         # rejection at the live edge), so capping level formation at the old
         # rejection cutoff would forbid levels that had already formed by the
-        # time we actually traded — no look-ahead either way.
+        # time we actually traded - no look-ahead either way.
         tp_result = self._snr_take_profit(
             m15, direction, entry, sl, m15[entry_index], entry_index,
         )
@@ -2349,7 +2409,7 @@ class SignalEngine:
         confidence = MALAYSIAN_CONF_BASE
         if rej.get("clean"):
             confidence += MALAYSIAN_CONF_CLEAN
-        # Body strength of the M15 CONFIRMATION candle — the same "big body"
+        # Body strength of the M15 CONFIRMATION candle - the same "big body"
         # bonus the other setups award, now earned by the rejection that
         # actually triggers the entry.
         mc = m15[touch_index]
@@ -2376,11 +2436,11 @@ class SignalEngine:
             "snr_breakout_body": body_bonus,
             "snr_risk_reward": draft.risk_reward,
             "snr_validated": 1.0 if validated else 0.0,
-            # Book rules 2/3 — float weights the contradiction engine sums.
+            # Book rules 2/3 - float weights the contradiction engine sums.
             "snr_fresh": SNR_WEIGHT_FRESH if fresh else 0.0,
             "snr_validation": (SNR_WEIGHT_ENGULFING if validation == "engulfing"
                                else SNR_WEIGHT_PIN_BAR if validation == "pin_bar" else 0.0),
-            # Book rule 1 — where the target came from.  String keys are ignored
+            # Book rule 1 - where the target came from.  String keys are ignored
             # by the contradiction engine; the float carries the size.
             "snr_tp_source": tp_source,
             "snr_tp_r": draft.risk_reward,
@@ -2482,7 +2542,7 @@ class SignalEngine:
     @staticmethod
     def _snr_book_gate(symbol: str, rej: dict) -> str:
         """
-        The book's hard filters on a rejection — returns the funnel stage that
+        The book's hard filters on a rejection - returns the funnel stage that
         killed it, or "" when the setup may be traded.
 
         1. NO VALIDATION, NO TRADE (p.46): the rejection candle must be an
@@ -2493,25 +2553,25 @@ class SignalEngine:
            (p.20).
         """
         if not rej.get("validation"):
-            logger.info("[SNR] %s %s dropped — rejection candle is neither engulfing nor pin bar",
+            logger.info("[SNR] %s %s dropped - rejection candle is neither engulfing nor pin bar",
                         symbol, rej.get("direction"))
             return "validation_dropped"
         if rej.get("body_first"):
-            logger.info("[SNR] %s %s dropped — first touch of the SNR level was a BODY",
+            logger.info("[SNR] %s %s dropped - first touch of the SNR level was a BODY",
                         symbol, rej.get("direction"))
             return "body_first_dropped"
         if not rej.get("rule3_ok", True):
-            logger.info("[SNR] %s %s dropped — 2nd candle closed back beyond the SNR level",
+            logger.info("[SNR] %s %s dropped - 2nd candle closed back beyond the SNR level",
                         symbol, rej.get("direction"))
             return "rule3_dropped"
         return ""
 
     # ── Malaysian SNR course extensions ───────────────────────────────────
-    #   • ENGULFING  — an H4 GAP SNR refined into an LTF engulfing of the same
+    #   • ENGULFING  - an H4 GAP SNR refined into an LTF engulfing of the same
     #     direction ("H4 GAP SNR REFINED INTO LTF ENGULFING").  The gap is the
     #     H4 decision level; the LTF engulfing is the refinement that manifests
     #     the rejection, and it is the entry.
-    #   • MARRIAGE   — two SNRs of one kind married into a sloped trendline
+    #   • MARRIAGE   - two SNRs of one kind married into a sloped trendline
     #     (SNR + trendline); the trade is only taken at point #3, the extension
     #     past the second SNR, where a wick touches and rejects the line.
     #   Both build the same SignalDraft shape as the core SNR flow so they pass
@@ -2589,7 +2649,7 @@ class SignalEngine:
         # Book p.49/p.73: "ENTER AT RETEST OF LTF ENGULFING ZONE".  The zone is
         # the engulfing candle's own high-low range.  After the engulfing closes
         # we require price to RETEST that zone and reject from it (wick into the
-        # zone, body back out in the trade direction) before entering — entering
+        # zone, body back out in the trade direction) before entering - entering
         # at the bare next-open skipped this retest and lost 0-for-9 across the
         # 2021+2022 backtests.  No retest => the setup is not confirmed.
         eng_candle = m15[eng_i]
@@ -2665,7 +2725,7 @@ class SignalEngine:
             },
         }
         draft.explanation_parts = [
-            f"H4 {gap_dir} GAP SNR (candle {gap_index}) — the decision level",
+            f"H4 {gap_dir} GAP SNR (candle {gap_index}) - the decision level",
             f"15M {setup['direction']} engulfing refined inside the gap (candle {eng_i}, "
             f"body {body_fraction:.0%} of range)",
             f"retest of the engulfing zone rejected (15M candle {retest_i})",
@@ -2680,7 +2740,7 @@ class SignalEngine:
         self, h4_candles: list[dict], m15_candles: list[dict],
     ) -> "Optional[SignalDraft]":
         """
-        MARRIAGE CONCEPT — two 4H SNRs married into one trendline, traded at
+        MARRIAGE CONCEPT - two 4H SNRs married into one trendline, traded at
         point #3 → SignalDraft.
 
         Collects the last few 4H support and 4H resistance SNR trendlines,
@@ -2695,7 +2755,7 @@ class SignalEngine:
         m15 = self._module_candles(m15_candles)
         symbol = self._funnel_symbol(h4_candles, m15_candles)
 
-        # Most recent level first — its kind is the freshest structure.
+        # Most recent level first - its kind is the freshest structure.
         orders = sorted(
             (self._snr_levels(h4_candles, kind) for kind in ("support", "resistance")),
             key=lambda levels: levels[-1]["t2"] if levels else float("-inf"),
@@ -2717,7 +2777,7 @@ class SignalEngine:
             sl = float(hit["sl"])
             # Enforce a minimum stop distance.  The point-#3 wick can sit a
             # fraction of a pip from entry (we measured 0.6–1.0 pips on
-            # EURUSD) — below spread, so the stop is taken on noise and the win
+            # EURUSD) - below spread, so the stop is taken on noise and the win
             # is illusory.  Widen to at least SNR_MIN_STOP_PIPS.
             if abs(entry - sl) < abs(entry) * SNR_MIN_STOP_PIPS * 1e-4:
                 adj = abs(entry) * SNR_MIN_STOP_PIPS * 1e-4
@@ -2787,7 +2847,7 @@ class SignalEngine:
             return draft
         return None
 
-    # ── FLIPPED SNR (RBS / SBR) — book p.11-12 ────────────────────────────
+    # ── FLIPPED SNR (RBS / SBR) - book p.11-12 ────────────────────────────
 
     def _flip_retest(
         self, m15: list[dict], level: dict, direction: str,
@@ -2797,7 +2857,7 @@ class SignalEngine:
 
         RBS (``direction`` "BUY"): the resistance ``level`` is decisively broken
         by a candle whose BODY closes above it (the flip to support), then price
-        RETESTS it — a later candle wicks down to the line and closes back above
+        RETESTS it - a later candle wicks down to the line and closes back above
         (rejection from support).  SBR is the mirror (support broken, flips to
         resistance, retest rejects from above → SELL).
 
@@ -2819,7 +2879,7 @@ class SignalEngine:
                 continue
             # After the flip, the retest must wick the line and reject from the
             # new side (wick touches, body closes back on the original side).
-            # A tradeable retest is happening at the LIVE EDGE — only accept one
+            # A tradeable retest is happening at the LIVE EDGE - only accept one
             # within SNR_RETEST_MAX_AGE candles of the current bar, otherwise the
             # entry is a stale price the market no longer trades at.
             if i < len(m15) - 1 - SNR_RETEST_MAX_AGE:
@@ -2915,7 +2975,7 @@ class SignalEngine:
                 return draft
         return None
 
-    # ── QML / Head-and-Shoulder — book p.42 ───────────────────────────────
+    # ── QML / Head-and-Shoulder - book p.42 ───────────────────────────────
 
     def _qml_peak(
         self, candles: list[dict], direction: str, lookback: int = 40,
@@ -2969,7 +3029,7 @@ class SignalEngine:
             # Retest at the LIVE EDGE: search BACKWARD from the current bar for
             # the most recent retest of the QML peak, and require it to be recent
             # (SNR_RETEST_MAX_AGE).  Searching forward from the peak found the
-            # OLDEST retest — up to 4h old — producing an entry price 30–46 pips
+            # OLDEST retest - up to 4h old - producing an entry price 30–46 pips
             # from the current market (a fabricated fill).  A tradeable QML
             # retest must be happening NOW.
             ri = None
@@ -3051,12 +3111,12 @@ class SignalEngine:
         one).  The other book setups fired in BOTH directions and bled.  So each
         setup is now labelled with the trend it is riding:
 
-          * ``normal``  — direction agrees with the H1 storyline (the marriage
+          * ``normal``  - direction agrees with the H1 storyline (the marriage
             pattern).  Full confidence.
-          * ``counter`` — direction fights the H1 storyline (the very risky
+          * ``counter`` - direction fights the H1 storyline (the very risky
             class).  Kept, because the book trades both sides, but discounted
             via MALAYSIAN_CONF_COUNTER so it ranks below a normal setup.
-          * ``neutral`` — H1 is sideways or too thin to read; no trend to ride,
+          * ``neutral`` - H1 is sideways or too thin to read; no trend to ride,
             confidence untouched.
 
         Mutates ``draft`` in place (evidence + confidence) and returns the class.
@@ -3080,7 +3140,7 @@ class SignalEngine:
         draft.evidence["h1_direction"] = h1_dir
         if trend_class == "counter":
             draft.explanation_parts.append(
-                f"COUNTER-trend: against the H1 {h1_dir} storyline — risky, reduced confidence",
+                f"COUNTER-trend: against the H1 {h1_dir} storyline - risky, reduced confidence",
             )
         elif trend_class == "normal":
             draft.explanation_parts.append(
@@ -3102,7 +3162,7 @@ class SignalEngine:
         Top-down storyline read (weekly/daily/h4/h1 + roadblocks), or None.
 
         Weekly candles are resampled from d1 inside the module.  Returns None
-        when the d1/h1 history is too thin to trust a weekly direction — the
+        when the d1/h1 history is too thin to trust a weekly direction - the
         caller then skips the filter rather than guessing a storyline.
         """
         d1 = self._module_candles(self._cache.get(symbol, D1_TF_SECONDS))
@@ -3114,7 +3174,7 @@ class SignalEngine:
 
     @staticmethod
     def _sessions_for(symbol: str) -> tuple[str, ...]:
-        """Home sessions for ``symbol`` — case-insensitive, prime-liquidity default."""
+        """Home sessions for ``symbol`` - case-insensitive, prime-liquidity default."""
         return SESSION_ALLOWED_BY_SYMBOL.get(symbol.upper(), SESSION_ALLOWED_DEFAULT)
 
     @staticmethod
@@ -3135,16 +3195,16 @@ class SignalEngine:
         """
         Storyline + session gate applied to a finished draft.
 
-        STORYLINE — the course reads top-down and blocks a signal whose
+        STORYLINE - the course reads top-down and blocks a signal whose
         direction the weekly storyline cannot hold against the daily one
-        (change-of-storyline).  SESSION — entries are only taken in the
+        (change-of-storyline).  SESSION - entries are only taken in the
         instrument's home sessions (AUDJPY: tokyo + sydney; everything else:
         london + newyork).
         """
         if not self._session_allowed(draft.entry_time, symbol):
             bump_funnel(symbol, "session_dropped")
             logger.info(
-                "[SNR] %s %s dropped — entry outside %s",
+                "[SNR] %s %s dropped - entry outside %s",
                 draft.evidence.get("analyzer", "setup"), draft.direction,
                 self._sessions_for(symbol),
             )
@@ -3154,7 +3214,7 @@ class SignalEngine:
             if not storyline_allows(storyline["weekly"], storyline["daily"], side):
                 bump_funnel(symbol, "storyline_dropped")
                 logger.info(
-                    "[SNR] %s %s dropped — storyline %s weekly vs %s daily",
+                    "[SNR] %s %s dropped - storyline %s weekly vs %s daily",
                     draft.evidence.get("analyzer", "setup"), draft.direction,
                     storyline["weekly"], storyline["daily"],
                 )
@@ -3165,7 +3225,7 @@ class SignalEngine:
         self, symbol: str, price: float, direction: str, probe_t: float,
     ) -> list[str]:
         """
-        Book p.39 — the CONVERGING POINTS that agree at ``price`` for a setup in
+        Book p.39 - the CONVERGING POINTS that agree at ``price`` for a setup in
         ``direction``.  Each returned string is one structural point: an SNR
         level, a married trendline, a second SNR at the same price, or an
         engulfing zone overlapping it.  The book wants "two or three points of
@@ -3182,14 +3242,14 @@ class SignalEngine:
         # The primary fresh SNR level at the setup price (always one point).
         points.append("snr")
 
-        # (a) SNR + Trendline — a married trendline of the trade's own kind whose
+        # (a) SNR + Trendline - a married trendline of the trade's own kind whose
         #     value at the probe time converges on the SNR price.
         if h4:
             line = marriage_trendline(self._snr_levels(h4, kind, max_levels=3), kind)
             if line is not None and abs(line_value(line, probe_t) - price) <= tol * 2:
                 points.append(f"trendline_{kind}")
 
-        # (b) 2 SNRs converging at the same point — another level (either kind)
+        # (b) 2 SNRs converging at the same point - another level (either kind)
         #     whose extended value also lands on the SNR price.
         if h4:
             for other in ("support", "resistance"):
@@ -3198,7 +3258,7 @@ class SignalEngine:
                         points.append(f"snr2_{other}")
                         break
 
-        # (c) HTF engulfing zone overlapping the SNR — the book pairs an
+        # (c) HTF engulfing zone overlapping the SNR - the book pairs an
         #     engulfing zone with the SNR for confluence.
         if m15:
             want = "bullish" if direction == "BUY" else "bearish"
@@ -3217,7 +3277,7 @@ class SignalEngine:
 
         The book's confluence is the *highest-probability* signal: a VALIDATED
         SNR setup (wick rejection, NO VALIDATION NO TRADE, LTF breakout, fresh
-        SNR target — all enforced by the core :meth:`_build_snr_draft`) that ALSO
+        SNR target - all enforced by the core :meth:`_build_snr_draft`) that ALSO
         has two or three book points converging at the level.  We therefore build
         the core setup and require >= 2 converging points at its price; without
         convergence it is a plain SNR trade, not a confluence.
@@ -3259,7 +3319,7 @@ class SignalEngine:
         converging at the same point").
 
         Built from the validated core SNR setup plus >= 2 converging book points
-        (:meth:`_book_confluence_draft`) — the book's confluence, with no ICT
+        (:meth:`_book_confluence_draft`) - the book's confluence, with no ICT
         OB/FVG scoring mixed in.
         """
         m15 = self._cache.get(symbol, M15_TF_SECONDS)
@@ -3425,8 +3485,8 @@ class SignalEngine:
 
         Runs each analyzer (core SNR / engulfing / marriage / flip / QML /
         confluence) and returns ALL surviving drafts, sorted by confidence
-        descending.  The analyzers are INDEPENDENT setups — each emits its own
-        signal and none suppresses the others — so this returns a LIST, not a
+        descending.  The analyzers are INDEPENDENT setups - each emits its own
+        signal and none suppresses the others - so this returns a LIST, not a
         single best draft.  Session/storyline gates are applied to each
         individually.  An empty list means no setup passed.
         """
@@ -3439,7 +3499,7 @@ class SignalEngine:
         htf_bias = self._htf_bias(symbol)
         try:
             from forex.analysis.confluence_gate import check_hard_drop as _check_hard_drop
-        except Exception:  # noqa: BLE001 — gate must never break the pipeline
+        except Exception:  # noqa: BLE001 - gate must never break the pipeline
             _check_hard_drop = None
         survivors: list[SignalDraft] = []
         for draft in candidates:
@@ -3454,7 +3514,7 @@ class SignalEngine:
             if _check_hard_drop is not None:
                 try:
                     dropped, rule, reason = _check_hard_drop(draft, htf_bias)
-                except Exception:  # noqa: BLE001 — a bad draft must not kill the run
+                except Exception:  # noqa: BLE001 - a bad draft must not kill the run
                     dropped, rule, reason = False, "", ""
                 if dropped:
                     bump_funnel(symbol, "hard_drop")
@@ -3468,7 +3528,7 @@ class SignalEngine:
                 session_of(float(draft.entry_time)) if draft.entry_time is not None else []
             )
             # Book §H: a killzone fill (London KZ / NY Open / Asian range) is the
-            # book's highest-probability timing — recorded as evidence (not a hard
+            # book's highest-probability timing - recorded as evidence (not a hard
             # gate; the home-session check is the hard requirement).
             if draft.entry_time is not None:
                 kz = killzones_of(float(draft.entry_time))
@@ -3478,7 +3538,7 @@ class SignalEngine:
                 draft.evidence["storyline_weekly"] = storyline["weekly"]
                 draft.evidence["storyline_daily"] = storyline["daily"]
                 # Book §A: H1 "decides whether direction is valid" and must give
-                # a wick/gap candle — recorded as evidence, not a hard drop.
+                # a wick/gap candle - recorded as evidence, not a hard drop.
                 side = "bullish" if draft.direction == "BUY" else "bearish"
                 key = "h1_confirms_buy" if side == "bullish" else "h1_confirms_sell"
                 if storyline.get(key):
@@ -3488,7 +3548,7 @@ class SignalEngine:
         survivors.sort(key=lambda d: d.confidence, reverse=True)
         return self._one_entry_per_fill(survivors, symbol)
 
-    # One live position per symbol per direction at the same fill — setups that
+    # One live position per symbol per direction at the same fill - setups that
     # fire together (e.g. engulfing + marriage on the same 15M close) are ONE
     # trade idea, not two.  Taking both doubles risk on a single idea.
     def _one_entry_per_fill(
@@ -3523,8 +3583,8 @@ class SignalEngine:
         """
         Status report for the malysian (Malaysian SNR) strategy.
 
-        Covers the whole SNR family — the core 4H-rejection + 15M-confirmation flow
-        plus the engulfing and marriage analyzers — and reports the merged best
+        Covers the whole SNR family - the core 4H-rejection + 15M-confirmation flow
+        plus the engulfing and marriage analyzers - and reports the merged best
         setup.  See :meth:`_best_malaysian_draft`.
         """
         h4 = self._cache.get(symbol, 14400)
@@ -3558,7 +3618,7 @@ class SignalEngine:
         draft = survivors[0] if survivors else None
         if draft is None:
             if core_draft:
-                # A setup existed but a gate removed it — say which, don't claim
+                # A setup existed but a gate removed it - say which, don't claim
                 # a missing confirmation.
                 missing = ["setup blocked by the storyline/session gate"]
                 reason = "setup found but dropped by the storyline/session gate"
@@ -3571,7 +3631,7 @@ class SignalEngine:
             elif not any(self._snr_book_gate(symbol, rej) == "" for rej in (buy_rej, sell_rej) if rej):
                 missing = ["4H rejection candle failed the book validation "
                            "(engulfing/pin bar, shadow-first touch, rule 3)"]
-                reason = "4H rejection rejected by the book rules — NO VALIDATION, NO TRADE"
+                reason = "4H rejection rejected by the book rules - NO VALIDATION, NO TRADE"
             else:
                 missing = ["no 15M confirmation (wick rejection) of the 4H level at the live edge"]
                 reason = "4H rejection but no aligned 15M breakout"
@@ -3630,7 +3690,7 @@ class SignalEngine:
         Structural identity of an SNR-family setup, from its own evidence.
 
         The lifecycle dedup key is (symbol, direction, strategy), which is right
-        for "do not re-emit the same setup" — but nothing anywhere retires a
+        for "do not re-emit the same setup" - but nothing anywhere retires a
         CONFIRMED signal, so on its own it also means "this direction can never
         produce a SECOND signal for the life of the process".  Every analyzer
         already stamps its draft with the candles it was built from, so folding
@@ -3638,7 +3698,7 @@ class SignalEngine:
         rejection, a fresh gap, a fresh point-#3 touch) take the slot while the
         SAME setup keeps refreshing in place.
 
-        Anchor keys are EPOCH seconds, never cache indices — a rolling index
+        Anchor keys are EPOCH seconds, never cache indices - a rolling index
         shifts as the deque slides and would fake a new setup every bar.
         Evidence with no anchors (synthetic drafts, the OB/MTF paths) returns
         "" and keeps the original collapse-everything behaviour.
@@ -3651,7 +3711,7 @@ class SignalEngine:
             ("marriage_line", "t1"), ("marriage_line", "t2"),
             # Flipped SNR + QML/H&S: WITHOUT these the fingerprint is empty,
             # _retire_superseded retires nothing, and the FIRST flip/qml signal
-            # holds the dedup slot for the life of the run — collapsing ~1000
+            # holds the dedup slot for the life of the run - collapsing ~1000
             # real drafts into a handful of trades.  Anchor on the structural
             # break/retest epoch, which differs per genuine setup.
             ("flip_level", "break_open_time"),
@@ -3671,7 +3731,7 @@ class SignalEngine:
         whose structure anchors differ from ``fingerprint``.
 
         Without this the first CONFIRMED signal holds the dedup slot forever and
-        every later setup is silently absorbed by ``dedup_merged`` — the funnel
+        every later setup is silently absorbed by ``dedup_merged`` - the funnel
         showed 267 merges against 1 emit over 10k bars.  An empty
         ``fingerprint`` retires nothing (no evidence that the setups differ).
         ``strategy_key`` scopes the retire to one analyzer so retiring a
@@ -3696,7 +3756,7 @@ class SignalEngine:
 
     def _evaluate_snr(self, symbol: str) -> list[Signal]:
         """
-        Malaysian SNR family — emit an INDEPENDENT Signal for every analyzer whose
+        Malaysian SNR family - emit an INDEPENDENT Signal for every analyzer whose
         setup survives the gates.
 
         The six analyzers (core SNR, engulfing, marriage, flip, QML, confluence)
@@ -3707,12 +3767,14 @@ class SignalEngine:
         """
         signals: list[Signal] = []
 
-        for draft in self._best_malaysian_draft(symbol):
+        drafts = self._best_malaysian_draft(symbol)
+        logger.info("[SNR-EVAL] %s malaysian drafts=%d", symbol, len(drafts))
+        for draft in drafts:
             signal = self._snr_signal_for_draft(symbol, draft)
             if signal is not None:
                 signals.append(signal)
 
-        # Order-block retest pair (additive, ICT/SMC) — runs alongside the SNR
+        # Order-block retest pair (additive, ICT/SMC) - runs alongside the SNR
         # family, mirroring the confluence path.
         signals.extend(self._evaluate_order_block_retest(symbol))
 
@@ -3738,12 +3800,12 @@ class SignalEngine:
             bump_funnel(symbol, "h4_rejection_stale")
             return None
 
-        # Per-analyzer dedup key — the six setups never collide with each other.
+        # Per-analyzer dedup key - the six setups never collide with each other.
         analyzer = str((draft.evidence or {}).get("analyzer", "snr"))
         strategy_key = f"malysian:{analyzer}"
 
         # Polish: run all threshold/quality/contradiction filters in one place.
-        # SNR path skips min_confidence (only enforces noise_floor) — matches the
+        # SNR path skips min_confidence (only enforces noise_floor) - matches the
         # confluence behavior where sub-60-confidence setups emit as WEAK/RISKY.
         market_state = self._build_market_state(symbol, draft.direction, draft.evidence)
         result = self._polisher.polish(
@@ -3753,7 +3815,7 @@ class SignalEngine:
             # The ICT contradiction engine checks for FVG/OB/displacement the
             # book SNR setups don't carry, so it flags them MODERATE and (with
             # realistic R:R) held everything.  The book's OWN validation is the
-            # filter here — treat contradiction as advisory, not a gate.
+            # filter here - treat contradiction as advisory, not a gate.
             hold_on_contradiction=False,
         )
 
@@ -3788,7 +3850,7 @@ class SignalEngine:
             METRICS.increment("signals_generated")
             return held
 
-        # PASS path — attach polish trace and continue with dedup / create.
+        # PASS path - attach polish trace and continue with dedup / create.
         draft.evidence["polish_trace"] = [
             {"filter_name": e.filter_name, "passed": e.passed, "reason": e.reason}
             for e in result.trace
@@ -3850,13 +3912,13 @@ class SignalEngine:
                     ))
                 except Exception as exc:  # noqa: BLE001: logging never blocks emits
                     logger.warning("[SNR] signal log write failed for %s: %s", symbol, exc)
-        except ImportError as exc:  # noqa: BLE001 — gate modules missing
+        except ImportError as exc:  # noqa: BLE001 - gate modules missing
             logger.warning("[SNR] confluence gate unavailable for %s: %s", symbol, exc)
             _write_card = None
 
         contra_report = result.contradiction_report
 
-        # Dedup: update the held setup instead of creating a duplicate — but only
+        # Dedup: update the held setup instead of creating a duplicate - but only
         # when it IS the same setup.  A different structure anchor means a new
         # setup, so retire the stale slot and fall through to create.  Scoped to
         # this analyzer's key so other analyzers are untouched.
@@ -3868,7 +3930,7 @@ class SignalEngine:
                                               strategy_key)
         if existing is not None and not retired:
             # Same setup already held.  If its structure fingerprint AND entry are
-            # unchanged, this is not a new signal — just the setup still standing
+            # unchanged, this is not a new signal - just the setup still standing
             # on the chart.  Return it WITHOUT re-emitting (no metrics bump, no
             # recent-signal append, no funnel 'dedup_merged' noise); otherwise a
             # held setup re-announces every bar (1.3k+ times over a session) and
@@ -3931,7 +3993,7 @@ class SignalEngine:
         # hold_on_contradiction=False call above): it checks for FVG/OB/
         # displacement the book setups don't carry, so a WAIT here is recorded as
         # evidence but must NOT hold the signal.  The book's own validation is the
-        # filter — a setup that reached here confirmed.
+        # filter - a setup that reached here confirmed.
         self._lifecycle.transition(
             signal, SignalState.CONFIRMED,
             reason="Malaysian SNR setup confirmed (book validation; contradiction advisory)",
@@ -4033,7 +4095,7 @@ class SignalEngine:
 
         Scenario (bullish OB; a bearish OB is its mirror):
           price runs UP away from an active bullish OB (resting buy orders sit
-          in the zone below) and then prints a bearish rejection — that is a
+          in the zone below) and then prints a bearish rejection - that is a
           counter-trend fade SELL whose TP sits just above the OB, bankable if
           price pulls back to the OB.  When price then RETESTS the OB (enters
           the zone) and confirms (displacement / zone rejection / structure
@@ -4099,7 +4161,7 @@ class SignalEngine:
                             )
                             if sig:
                                 signals.append(sig)
-        except Exception as exc:  # noqa: BLE001 — best-effort, never block confluence
+        except Exception as exc:  # noqa: BLE001 - best-effort, never block confluence
             logger.debug("[SIGNAL] OB retest pair failed for %s: %s", symbol, exc)
         return signals
 
@@ -4112,7 +4174,7 @@ class SignalEngine:
         ``against="BULLISH"`` is the mirror for an extension to the downside.
         With ``soft=True`` a weaker rejection is accepted instead: body >= a
         quarter of the range AND the close pushed into the bottom third
-        (bearish) / top third (bullish) of the candle — so genuine pullbacks
+        (bearish) / top third (bullish) of the candle - so genuine pullbacks
         still qualify without requiring a full-bodied rejection.
         """
         if not candles:
@@ -4219,7 +4281,7 @@ class SignalEngine:
         if is_bull:
             swing = max(float(c["high"]) for c in candles[-30:])
             sl = swing + zone_height * 0.1
-            tp = ob.high + zone_height * 0.08  # just above the OB — fade paid at the zone top
+            tp = ob.high + zone_height * 0.08  # just above the OB - fade paid at the zone top
             zone_label = f"bullish order block {ob.high:.5f}-{ob.low:.5f}"
             side = "above"
             rejection = "bearish rejection candle"
@@ -4240,7 +4302,7 @@ class SignalEngine:
         risk_reward = reward / risk
 
         # Counter-trend conviction is intentionally low, capped under the RISKY
-        # threshold (<35) so a fade is ALWAYS labelled RISKY — a counter-trend
+        # threshold (<35) so a fade is ALWAYS labelled RISKY - a counter-trend
         # trade against resting orders, never higher conviction than that.
         distance = (price - ob.high) if is_bull else (ob.low - price)
         ext = max(zone_height, avg_range) * 0.5
@@ -4251,7 +4313,7 @@ class SignalEngine:
         confidence = round(min(34.9, fade_confidence), 1)
 
         explanation = (
-            f"{direction} — RISKY counter-trend fade (confidence {confidence:.0f}/100)\n\n"
+            f"{direction} - RISKY counter-trend fade (confidence {confidence:.0f}/100)\n\n"
             f"Why?\n"
             f"- price extended {side} {zone_label} ({tf // 3600}H); "
             f"price {price:.5f} vs OB top {ob.high:.5f}\n"
@@ -4276,7 +4338,7 @@ class SignalEngine:
         """Continuation signal after a confirmed OB retest.
 
         Price retested the OB zone and confirmed (displacement / zone rejection
-        / structure break) — the trade now runs IN the OB's direction.  Entry
+        / structure break) - the trade now runs IN the OB's direction.  Entry
         is the OB zone, SL beyond the opposite side of the zone, TP a measured
         move at the recent swing on the far side.
         """
@@ -4334,7 +4396,7 @@ class SignalEngine:
         tier = Signal.classify_strength(confidence)
 
         explanation = (
-            f"{direction} — {tier} OB-retest continuation (confidence {confidence:.0f}/100)\n\n"
+            f"{direction} - {tier} OB-retest continuation (confidence {confidence:.0f}/100)\n\n"
             f"Why?\n"
             f"- price retested {zone_label} ({tf // 3600}H); "
             f"entry {entry:.5f} in the OB zone ({entry_zone_low:.5f}-{entry_zone_high:.5f})\n"
@@ -4414,7 +4476,7 @@ class SignalEngine:
     def get_strategy_reports(self, symbol: str) -> list[StrategyReport]:
         """
         Run every registered strategy against the shared market context and
-        return their full status reports — WITHOUT creating signals.
+        return their full status reports - WITHOUT creating signals.
 
         Feeds the UI (improve.md §45) and the strategy-agreement logic (§21):
         every strategy reports active/applicable/direction/confidence/etc. so
@@ -4427,7 +4489,7 @@ class SignalEngine:
         for strategy_cls in StrategyRegistry.all():
             try:
                 reports.append(strategy_cls().evaluate(symbol, context, self, for_signals=True))
-            except Exception as exc:  # noqa: BLE001 — one bad strategy ≠ total failure
+            except Exception as exc:  # noqa: BLE001 - one bad strategy ≠ total failure
                 logger.warning(
                     "[STRATEGY] %s '%s' report failed: %s",
                     symbol, strategy_cls.name, exc,
@@ -4553,7 +4615,7 @@ class SignalEngine:
 
             if bump > 0:
                 draft.confidence = round(min(100.0, draft.confidence + bump), 1)
-        except Exception as exc:  # noqa: BLE001 — best-effort
+        except Exception as exc:  # noqa: BLE001 - best-effort
             logger.debug("[SIGNAL] retest evidence failed for %s: %s", symbol, exc)
 
     # ── Private: build draft ────────────────────────────────────────────
@@ -4694,7 +4756,7 @@ class SignalEngine:
                 poc_result = self._poc[tf].get_result(tf)
                 if poc_result and draft.entry > 0:
                     dist = abs(draft.entry - poc_result.poc_price)
-                    # ponytail: 0.1% proximity — works for forex (1.10), indices (20000), gold (2300)
+                    # ponytail: 0.1% proximity - works for forex (1.10), indices (20000), gold (2300)
                     if draft.entry > 0 and dist / draft.entry < 0.001:
                         draft.confidence += w.poc_interaction
                         draft.evidence["poc_interaction"] = w.poc_interaction
@@ -4716,7 +4778,7 @@ class SignalEngine:
                     draft.evidence["entry_confirmation"] = w.entry_confirmation
                     draft.explanation_parts.append("1M bearish trigger")
 
-        # ── 7b. Order flow confirmation (ICT/SMC — real order flow) ──────
+        # ── 7b. Order flow confirmation (ICT/SMC - real order flow) ──────
         # Mirrors the microstructure trigger but reads genuine candle order
         # flow (delta / regime). Additive + non-fatal: any failure is swallowed
         # so signal scoring never breaks. Picks the finest timeframe the engine
@@ -4748,7 +4810,7 @@ class SignalEngine:
                         draft.explanation_parts.append(
                             f"{of_tf}s order flow exhaustion against {direction}"
                         )
-            except Exception as exc:  # noqa: BLE001 — best-effort
+            except Exception as exc:  # noqa: BLE001 - best-effort
                 logger.debug("[SIGNAL] order flow evidence failed for %s: %s", symbol, exc)
 
         # ── 8. Spread scoring (m.md §33) ───────────────────────────────
@@ -4905,7 +4967,7 @@ class SignalEngine:
             "fvg_status": "",
             "has_ob": False,
             "ob_status": "",
-            "session": "",  # no session engine yet — left neutral
+            "session": "",  # no session engine yet - left neutral
             "volatility_regime": "NORMAL",
             "has_liquidity_sweep": "liquidity_sweep" in evidence,
         }
@@ -4983,7 +5045,7 @@ class SignalEngine:
             except Exception:
                 continue
 
-        # Volume profile state (improve.md §39) — feeds contradiction checks
+        # Volume profile state (improve.md §39) - feeds contradiction checks
         self._add_profile_state(symbol, state)
 
         return state
@@ -5136,7 +5198,7 @@ class SignalEngine:
 
             if m.session_expansion > 0:
                 draft.evidence["session_expansion"] = round(m.session_expansion, 5)
-        except Exception as exc:  # noqa: BLE001 — best-effort
+        except Exception as exc:  # noqa: BLE001 - best-effort
             logger.debug("[SIGNAL] session context failed for %s: %s", symbol, exc)
 
     def _build_explanation(self, draft: SignalDraft) -> str:
@@ -5149,7 +5211,7 @@ class SignalEngine:
         signal still carries a convincing, strategy-conforming rationale.
         """
         tier = Signal.classify_strength(draft.confidence)
-        lines = [f"{draft.direction} — {tier} (confidence {draft.confidence:.0f}/100)"]
+        lines = [f"{draft.direction} - {tier} (confidence {draft.confidence:.0f}/100)"]
         lines.append("")
         lines.append("Why?")
         parts = list(draft.explanation_parts)
@@ -5297,7 +5359,7 @@ class SignalEngine:
                     )
                     METRICS.increment("signals_waiting")
                 elif existing.state == SignalState.WAITING:
-                    # Already in WAITING — just refresh evidence, don't re-transition
+                    # Already in WAITING - just refresh evidence, don't re-transition
                     pass
                 return existing
 

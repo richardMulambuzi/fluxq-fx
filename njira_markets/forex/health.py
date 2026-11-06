@@ -2,7 +2,7 @@
 
 Pings ClickHouse on request and reports the global METRICS snapshot. No auth
 (JWT) required so orchestrators / load balancers can probe it freely. The
-TicksEngine is intentionally NOT referenced here — it runs in a management
+TicksEngine is intentionally NOT referenced here - it runs in a management
 command thread and is not globally accessible; this endpoint works without it.
 """
 import time
@@ -11,7 +11,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from forex.analysis.metrics import METRICS
+from forex.analysis.metrics import METRICS, read_snapshot
 from forex.clickhouse.connection import get_clickhouse_client
 
 _START = time.monotonic()
@@ -22,7 +22,9 @@ class HealthCheckView(APIView):
 
     def get(self, request):
         clickhouse = self._clickhouse_status()
-        snapshot = METRICS.snapshot()
+        # The stream (and therefore METRICS) lives in the ticks process; prefer
+        # its published snapshot so counters are not zeros in the web process.
+        snapshot = read_snapshot() or METRICS.snapshot()
         counters = snapshot.get("counters", {})
 
         # Global METRICS tracks persistence failures as clickhouse_insert_failures.

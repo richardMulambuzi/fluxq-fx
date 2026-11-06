@@ -19,14 +19,14 @@ Contract (Pusher HTTP API, documented auth scheme):
 
 All configuration is read from the ``PUSHER_*`` environment variables. When any
 required value is missing the broadcaster logs a warning **once** and returns
-``False`` — it never raises into the caller (the tick ingest path must stay
+``False`` - it never raises into the caller (the tick ingest path must stay
 resilient to a misconfigured realtime backend).
 
 Public API:
 
-    * :func:`broadcast_event` — low-level, single-event trigger (exposed for
+    * :func:`broadcast_event` - low-level, single-event trigger (exposed for
       future signal events).
-    * :func:`broadcast_tick` — throttled convenience wrapper for market ticks
+    * :func:`broadcast_tick` - throttled convenience wrapper for market ticks
       (max one broadcast per second per symbol) used by the tick ingest view.
 """
 from __future__ import annotations
@@ -35,6 +35,8 @@ import hashlib
 import hmac
 import logging
 import os
+import queue
+import threading
 import time
 from typing import Any
 
@@ -45,7 +47,7 @@ logger = logging.getLogger("forex.realtime")
 # Pusher REST API version used in the auth signature query string.
 _PUSHER_AUTH_VERSION = "1.0"
 
-# Outbound HTTP timeout (seconds) — never block the caller indefinitely.
+# Outbound HTTP timeout (seconds) - never block the caller indefinitely.
 _REQUEST_TIMEOUT = 5
 
 # Per-symbol throttle for :func:`broadcast_tick`: at most one broadcast per
@@ -55,6 +57,38 @@ _tick_last_sent: dict[str, float] = {}
 
 # Ensures the "missing config" warning is emitted at most once per process.
 _warned_missing_config = False
+
+# Outbound Pusher calls are queued and delivered from a single daemon thread.
+# The tick ingest path runs on the Twisted reactor, so a blocking POST there
+# starves the socket (measured: 36 KB unread, CLOSE-WAIT, ~1 event/s).
+_pending: "queue.Queue[tuple[str, str, dict[str, Any]]]" = queue.Queue(maxsize=5000)
+_sender_started = False
+_sender_lock = threading.Lock()
+
+
+def _start_sender() -> None:
+    """Start the delivery thread exactly once."""
+    global _sender_started
+    if _sender_started:
+        return
+    with _sender_lock:
+        if _sender_started:
+            return
+        _sender_started = True
+        threading.Thread(
+            target=_sender_loop, name="pusher-sender", daemon=True
+        ).start()
+
+
+def _sender_loop() -> None:
+    while True:
+        channel, event, payload = _pending.get()
+        try:
+            _send_event(channel, event, payload)
+        except Exception as exc:  # noqa: BLE001 - the pump must outlive one bad event
+            logger.warning("Pusher sender error (%s/%s): %s", channel, event, exc)
+        finally:
+            _pending.task_done()
 
 
 def _read_config() -> dict[str, str] | None:
@@ -95,24 +129,33 @@ def _read_config() -> dict[str, str] | None:
 
 def broadcast_event(channel: str, event: str, payload: dict[str, Any]) -> bool:
     """
-    Trigger a single Pusher event.
+    Queue a single Pusher event for delivery on the sender thread.
 
-    Parameters
-    ----------
-    channel:
-        Target channel name (e.g. ``"njira-market"``).
-    event:
-        Event name (e.g. ``"tick"`` or ``"ping"``).
-    payload:
-        Arbitrary JSON-serialisable dict; it is stringified into the Pusher
-        ``data`` field (Pusher requires ``data`` to be a JSON *string*).
+    This call never performs network I/O. Callers include the tick ingest path,
+    which runs on the Twisted reactor thread: a synchronous POST there stalls
+    the socket and cTrader drops queued spot events (measured: 36 KB left
+    unread in the receive buffer and a CLOSE-WAIT connection).
 
     Returns
     -------
     bool
-        ``True`` when Pusher accepted the event (HTTP 2xx), ``False`` on any
-        configuration, network, or auth failure. Never raises.
+        ``False`` only when Pusher is not configured or the queue is full;
+        ``True`` when the event was handed to the sender thread.
     """
+    if _read_config() is None:
+        return False
+
+    _start_sender()
+    try:
+        _pending.put_nowait((channel, event, payload))
+    except queue.Full:
+        logger.warning("Pusher queue full - dropping %s/%s", channel, event)
+        return False
+    return True
+
+
+def _send_event(channel: str, event: str, payload: dict[str, Any]) -> bool:
+    """Blocking Pusher trigger. Only ever called from the sender thread."""
     config = _read_config()
     if config is None:
         return False
@@ -164,7 +207,7 @@ def broadcast_event(channel: str, event: str, payload: dict[str, Any]) -> bool:
             headers={"Content-Type": "application/json"},
             timeout=_REQUEST_TIMEOUT,
         )
-    except requests.RequestException as exc:  # noqa: BLE001 — degrade gracefully
+    except requests.RequestException as exc:  # noqa: BLE001 - degrade gracefully
         logger.warning("Pusher broadcast failed (%s/%s): %s", channel, event, exc)
         return False
 
@@ -205,7 +248,7 @@ def broadcast_tick(symbol: str, payload: dict[str, Any]) -> bool:
     now = time.monotonic()
     last = _tick_last_sent.get(symbol)
     if last is not None and (now - last) < _TICK_THROTTLE_SECONDS:
-        return True  # throttled — not an error
+        return True  # throttled - not an error
     _tick_last_sent[symbol] = now
     return broadcast_event("njira-market", "tick", payload)
 
