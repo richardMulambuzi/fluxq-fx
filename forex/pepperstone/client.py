@@ -39,8 +39,12 @@ from __future__ import annotations
 
 import logging
 import os
+import random
+import time
 from pathlib import Path
 from typing import Callable, Optional
+
+from twisted.internet import defer, reactor
 
 from ctrader_open_api import Client, EndPoints, TcpProtocol
 from ctrader_open_api.protobuf import Protobuf
@@ -68,6 +72,62 @@ TOKEN_URL = os.environ.get(
 TOKEN_TIMEOUT_SECONDS = 10
 # Error codes meaning "access token dead" -> single refresh + one AccountAuth retry.
 TOKEN_EXPIRED_CODES = frozenset({"CH_ACCESS_TOKEN_INVALID", "OA_AUTH_TOKEN_EXPIRED"})
+
+class _RateLimiter:
+    def __init__(self, min_interval: float = 0.2, max_per_second: int = 5) -> None:
+        self.min_interval = min_interval
+        self.max_per_second = max_per_second
+        self._next_at = 0.0
+        self._window_start = 0.0
+        self._window_count = 0
+
+    def wait(self) -> float:
+        now = time.monotonic()
+        if now - self._window_start >= 1.0:
+            self._window_start = now
+            self._window_count = 0
+        if self._window_count >= self.max_per_second:
+            window_delay = max(0.0, 1.0 - (now - self._window_start))
+        else:
+            window_delay = 0.0
+        delay = max(0.0, self._next_at - now, window_delay)
+        scheduled = now + delay
+        self._next_at = max(now, self._next_at) + self.min_interval
+        self._window_count += 1
+        return max(0.0, scheduled - now)
+
+
+_DEFAULT_CTRADER_LIMITER = _RateLimiter(min_interval=0.2, max_per_second=5)
+
+
+def default_retry_policy(retries: int) -> float:
+    base = min(30.0, 2.0 ** min(max(retries, 0), 5))
+    return base + random.uniform(0.0, 0.5)
+
+
+def limited_send(client: object, request: object, limiter: Optional[_RateLimiter] = None):
+    active = limiter or _DEFAULT_CTRADER_LIMITER
+    delay = active.wait()
+    if delay <= 0:
+        return client.send(request)
+    d = defer.Deferred()
+
+    def _do():
+        try:
+            inner = client.send(request)
+            if hasattr(inner, "addCallbacks"):
+                inner.addCallbacks(d.callback, d.errback)
+            else:
+                d.callback(inner)
+        except Exception as exc:
+            d.errback(exc)
+
+    if getattr(reactor, "running", False):
+        reactor.callLater(delay, _do)
+    else:
+        return client.send(request)
+    return d
+
 
 # ---------------------------------------------------------------------------
 # Environment-driven configuration
@@ -98,9 +158,6 @@ def resolve_host(environment: Optional[str] = None) -> str:
         return PROTOBUF_LIVE_HOST
     return PROTOBUF_DEMO_HOST
 
-# Friendly explanations for the error codes the API sends in ProtoOAErrorRes
-# (string errorCode, e.g. "CH_ACCESS_TOKEN_INVALID"). Kept as plain strings so
-# a server-side code we have not seen is still logged verbatim.
 _FRIENDLY_ERRORS = {
     "CH_ACCESS_TOKEN_INVALID": (
         "the access token was rejected — check PEPPERSTONE_ACCESS_TOKEN"
@@ -125,6 +182,21 @@ _FRIENDLY_ERRORS = {
     ),
     "CH_CLIENT_ALREADY_AUTHENTICATED": (
         "client already authenticated on this connection"
+    ),
+    "REQUEST_FREQUENCY_EXCEEDED": (
+        "request frequency exceeded — back off and retry with rate limiting"
+    ),
+    "CONNECTIONS_LIMIT_EXCEEDED": (
+        "connections limit exceeded for this application — reduce open connections"
+    ),
+    "BLOCKED_PAYLOAD_TYPE": (
+        "payload type blocked or rate limit reached — back off"
+    ),
+    "CH_SERVER_NOT_REACHABLE": (
+        "trading service not reachable — retry later"
+    ),
+    "TRADING_DISABLED": (
+        "trading is disabled for the symbol or account"
     ),
 }
 
@@ -340,7 +412,7 @@ def build_client(
         host or resolve_host(),
         PROTOBUF_DEMO_PORT,
         TcpProtocol,
-        retryPolicy=retry_policy,
+        retryPolicy=retry_policy or default_retry_policy,
     )
 
 
@@ -482,6 +554,9 @@ class PepperstoneSession:
             logger.debug("Ignoring error while stopping session: %s", exc)
 
     # -- outbound helpers ---------------------------------------------------
+    def send(self, request: object):
+        return limited_send(self.client, request)
+
     def subscribe_spots(self, symbol_ids) -> None:
         """Subscribe to live spot updates for ``symbol_ids`` (list of ints)."""
         ids = list(symbol_ids)
@@ -496,7 +571,7 @@ class PepperstoneSession:
             ctidTraderAccountId=self.credentials["account_id"],
             symbolId=ids,
         )
-        self.client.send(request)
+        self.send(request)
         logger.info("Subscribed to spot updates for %d symbol(s)", len(ids))
 
     # -- connected ----------------------------------------------------------
@@ -513,7 +588,7 @@ class PepperstoneSession:
             clientId=self.credentials["client_id"],
             clientSecret=self.credentials["client_secret"],
         )
-        client.send(request)
+        self.send(request)
         logger.info("Sent ProtoOAApplicationAuthReq")
 
     # -- message router -----------------------------------------------------
@@ -538,7 +613,7 @@ class PepperstoneSession:
             ctidTraderAccountId=self.credentials["account_id"],
             accessToken=self.credentials["access_token"],
         )
-        client.send(request)
+        self.send(request)
         logger.info(
             "Application auth OK — sent ProtoOAAccountAuthReq for account %s",
             self.credentials["account_id"],
@@ -550,7 +625,7 @@ class PepperstoneSession:
             ctidTraderAccountId=self.credentials["account_id"],
             includeArchivedSymbols=False,
         )
-        client.send(request)
+        self.send(request)
         logger.info("Account auth OK — requested symbol list")
 
     def _on_symbols_list_res(self, client: object, response) -> None:
@@ -590,7 +665,7 @@ class PepperstoneSession:
             ctidTraderAccountId=self.credentials["account_id"],
             symbolId=symbol_ids,
         )
-        client.send(request)
+        self.send(request)
         logger.info(
             "Symbol list received (%d symbols) — requesting details for %d",
             len(self._light_symbol_names),
@@ -667,7 +742,7 @@ class PepperstoneSession:
         self.credentials["refresh_token"] = os.environ.get(
             "PEPPERSTONE_REFRESH_TOKEN", ""
         ).strip() or refresh_token
-        client.send(
+        self.send(
             ProtoOAAccountAuthReq(
                 ctidTraderAccountId=self.credentials["account_id"],
                 accessToken=new_access,

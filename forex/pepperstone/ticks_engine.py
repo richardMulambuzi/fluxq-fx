@@ -1461,7 +1461,7 @@ class TicksEngine:
     ) -> None:
         """Send one trendbar request. Runs on the reactor thread."""
         span_ms = HISTORY_COUNT * tf * 1000
-        self.session.client.send(
+        self.session.send(
             ProtoOAGetTrendbarsReq(
                 ctidTraderAccountId=self.credentials["account_id"],
                 symbolId=symbol_id,

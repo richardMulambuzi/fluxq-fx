@@ -151,7 +151,7 @@ class WindowSession(PepperstoneSession):
             period=ProtoOATrendbarPeriod.H4,
             symbolId=symbol_id,
         )
-        self.client.send(request)
+        self.send(request)
 
     def _request_history(self, symbol_id: int, now_ms: int) -> None:
         request = ProtoOAGetTrendbarsReq(
@@ -162,7 +162,7 @@ class WindowSession(PepperstoneSession):
             period=ProtoOATrendbarPeriod.H4,
             count=HISTORY_COUNT,
         )
-        self.client.send(request)
+        self.send(request)
 
     def _on_stream_message(self, client: object, message: object) -> None:
         payload_type = getattr(message, "payloadType", None)

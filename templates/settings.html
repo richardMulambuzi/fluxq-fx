@@ -17,9 +17,11 @@
         <p class="sub" style="margin-top:8px;">Alerts, profile, and configuration for this console.</p>
       </div>
     </div>
-    <div class="btn-group" id="settings-tabs" style="margin-bottom:18px;">
+    <div class="btn-group" id="settings-tabs" style="margin-bottom:18px;flex-wrap:wrap;">
       <button type="button" class="icon-btn on" data-tab="alerts" style="width:auto;padding:0 16px;">Alerts</button>
       <button type="button" class="icon-btn" data-tab="profile" style="width:auto;padding:0 16px;">Profile</button>
+      <button type="button" class="icon-btn" data-tab="risk" style="width:auto;padding:0 16px;">Risk</button>
+      <button type="button" class="icon-btn" data-tab="automation" style="width:auto;padding:0 16px;">Automation</button>
       <button type="button" class="icon-btn" data-tab="config" style="width:auto;padding:0 16px;">Configuration</button>
     </div>
 
@@ -58,6 +60,57 @@
           <div class="feature-item"><div class="name">Role</div><div class="desc">Console operator</div></div>
           <div class="feature-item"><div class="name">Session</div><div class="desc">Authenticated</div></div>
         </div>
+      </div>
+    </div>
+
+    <div id="tab-risk" class="settings-tab" style="display:none;">
+      <div class="card-surface">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">Risk</span>
+            <h2 style="font-size:22px;">Position sizing calculator</h2>
+            <p class="sub" style="margin-top:8px;">Fixed-fractional and Kelly-lite sizing. Use this before placing a trade.</p>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">Account balance<input id="r-balance" class="select-premium" type="number" value="10000" step="any"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">Risk % per trade<input id="r-riskpct" class="select-premium" type="number" value="1" step="any"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">Stop distance (price)<input id="r-stop" class="select-premium" type="number" value="0.0010" step="any"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">Value per unit<input id="r-vpu" class="select-premium" type="number" value="100000" step="any"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">Win rate % (Kelly)<input id="r-winrate" class="select-premium" type="number" value="50" step="any"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">Avg win (Kelly)<input id="r-avgwin" class="select-premium" type="number" value="1.5" step="any"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">Avg loss (Kelly)<input id="r-avgloss" class="select-premium" type="number" value="1" step="any"></label>
+        </div>
+        <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn primary" id="risk-calc-btn">Calculate</button>
+        </div>
+        <div class="table-wrap" style="margin-top:14px;"><table><tbody id="risk-out">
+          <tr><td>Risk amount</td><td class="n" id="ro-risk">-</td></tr>
+          <tr><td>Fixed-fractional size (units)</td><td class="n" id="ro-fixed">-</td></tr>
+          <tr><td>Kelly fraction</td><td class="n" id="ro-kelly">-</td></tr>
+          <tr><td>Half-Kelly fraction</td><td class="n" id="ro-half">-</td></tr>
+        </tbody></table></div>
+        <p class="muted" style="margin-top:10px;font-size:12px;">Kelly is aggressive; prefer fixed-fractional or half-Kelly. Never risk money you cannot lose.</p>
+      </div>
+    </div>
+
+    <div id="tab-automation" class="settings-tab" style="display:none;">
+      <div class="card-surface">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">Automation</span>
+            <h2 style="font-size:22px;">Signal-only automation</h2>
+            <p class="sub" style="margin-top:8px;">FluxQ can score/generate signals and record decisions automatically. Order placement stays manual unless you explicitly arm live execution in env.</p>
+          </div>
+        </div>
+        <div class="feature-list" style="margin-top:0;">
+          <div class="feature-item"><div class="name">Mode</div><div class="desc" id="auto-mode">Loading…</div></div>
+          <div class="feature-item"><div class="name">Enabled</div><div class="desc" id="auto-enabled">-</div></div>
+          <div class="feature-item"><div class="name">Dry run</div><div class="desc" id="auto-dry">-</div></div>
+          <div class="feature-item"><div class="name">Allowlist</div><div class="desc" id="auto-allow">-</div></div>
+          <div class="feature-item"><div class="name">Risk caps</div><div class="desc" id="auto-caps">-</div></div>
+        </div>
+        <p class="muted" style="margin-top:14px;font-size:12px;">Control via env: <code>AUTOTRADE_ENABLED</code>, <code>AUTOTRADE_DRY_RUN</code>, <code>AUTOTRADE_SYMBOL_ALLOWLIST</code>, <code>AUTOTRADE_MAX_DAILY_LOSS_USD</code>, <code>AUTOTRADE_MAX_OPEN_POSITIONS</code>. Default is safe (off/dry-run).</p>
       </div>
     </div>
 
@@ -155,6 +208,44 @@ get(REL + "health/").then(function(h){
 }).catch(function(){ var el=document.getElementById("cfg-health"); if(el) el.textContent="unavailable"; });
 var themeEl=document.getElementById("cfg-theme");
 if(themeEl) themeEl.textContent = (document.documentElement.dataset.theme || "dark");
+
+function calcRisk(){
+  var balance=parseFloat(document.getElementById('r-balance').value||0);
+  var riskPct=parseFloat(document.getElementById('r-riskpct').value||0);
+  var stop=Math.abs(parseFloat(document.getElementById('r-stop').value||0));
+  var vpu=Math.abs(parseFloat(document.getElementById('r-vpu').value||0));
+  var winRate=parseFloat(document.getElementById('r-winrate').value||0)/100;
+  var avgWin=Math.abs(parseFloat(document.getElementById('r-avgwin').value||0));
+  var avgLoss=Math.abs(parseFloat(document.getElementById('r-avgloss').value||0));
+  var riskAmount=balance*(riskPct/100);
+  var fixed=(stop>0&&vpu>0)?(riskAmount/(stop*vpu)):0;
+  var b=avgLoss>0?(avgWin/avgLoss):0;
+  var kelly=(b>0)?(((b*winRate)-(1-winRate))/b):0;
+  if(kelly<0) kelly=0;
+  document.getElementById('ro-risk').textContent=riskAmount.toFixed(2);
+  document.getElementById('ro-fixed').textContent=fixed.toFixed(4);
+  document.getElementById('ro-kelly').textContent=(kelly*100).toFixed(2)+'%';
+  document.getElementById('ro-half').textContent=((kelly/2)*100).toFixed(2)+'%';
+}
+var riskBtn=document.getElementById('risk-calc-btn');
+if(riskBtn) riskBtn.addEventListener('click', calcRisk);
+calcRisk();
+
+get('/api/autotrade/status/').then(function(d){
+  var cfg=d.config||{};
+  var on=!!cfg.enabled;
+  var dry=!!cfg.dry_run;
+  var mode=!on ? 'Signal-only / automation off (manual execution)' : (dry ? 'Signal-only automation (dry-run, no orders placed)' : 'Armed auto-exec (live orders possible)');
+  var set=function(id,v){ var el=document.getElementById(id); if(el) el.textContent=v; };
+  set('auto-mode', mode);
+  set('auto-enabled', on ? 'Yes' : 'No');
+  set('auto-dry', dry ? 'Yes' : 'No');
+  set('auto-allow', (cfg.allowlist && cfg.allowlist.length) ? cfg.allowlist.join(', ') : 'None (safe)');
+  set('auto-caps', 'max open '+(cfg.max_open_positions??'-')+', max daily loss $'+(cfg.max_daily_loss_usd??'-')+', max spread '+(cfg.max_spread_pips??'-')+' pips');
+}).catch(function(){
+  var set=function(id,v){ var el=document.getElementById(id); if(el) el.textContent=v; };
+  set('auto-mode','Unavailable (API not reachable)');
+});
 
 loadEmail();
 {% endblock %}

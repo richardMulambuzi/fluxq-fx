@@ -1333,3 +1333,43 @@ def signals_snr(request):
     signals = _fetch_snr_signals(client, symbol, limit) if client else []
 
     return Response({"signals": signals}, status=200)
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def autotrade_status(request):
+    from forex.autotrade import AutoTradeConfig
+    from forex.models import AutoTradeDecision
+
+    cfg = AutoTradeConfig.from_env()
+    recent = list(AutoTradeDecision.objects.order_by("-created_at")[:10].values(
+        "id", "created_at", "symbol", "side", "strategy", "status", "reason", "volume", "price"
+    ))
+    counts = {}
+    for row in AutoTradeDecision.objects.values_list("status", flat=True):
+        counts[row] = counts.get(row, 0) + 1
+    return Response({
+        "enabled": cfg.enabled,
+        "dry_run": cfg.dry_run,
+        "poll_seconds": cfg.poll_seconds,
+        "symbol_allowlist": sorted(cfg.symbol_allowlist),
+        "max_open_positions": cfg.max_open_positions,
+        "max_daily_loss_usd": cfg.max_daily_loss_usd,
+        "max_spread_pips": cfg.max_spread_pips,
+        "volume_units": cfg.volume_units,
+        "counts": counts,
+        "recent": recent,
+    }, status=200)
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def autotrade_run_once(request):
+    from forex.autotrade import run_once
+
+    limit = request.data.get("limit", 20) if isinstance(request.data, dict) else 20
+    try:
+        limit = max(1, min(int(limit), 100))
+    except (TypeError, ValueError):
+        limit = 20
+    results = run_once(limit=limit)
+    return Response({"evaluated": len(results), "results": results}, status=200)

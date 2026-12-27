@@ -381,17 +381,17 @@ class QueryWorker:
         request = ProtoOAGetAccountListByAccessTokenReq(
             accessToken=self.credentials["access_token"]
         )
-        self.session.client.send(request)
+        self.session.send(request)
         logger.info("Sent ProtoOAGetAccountListByAccessTokenReq")
 
     def _send_trader(self) -> None:
         request = ProtoOATraderReq(ctidTraderAccountId=self.account_id)
-        self.session.client.send(request)
+        self.session.send(request)
         logger.info("Sent ProtoOATraderReq for account %s", self.account_id)
 
     def _send_reconcile(self) -> None:
         request = ProtoOAReconcileReq(ctidTraderAccountId=self.account_id)
-        self.session.client.send(request)
+        self.session.send(request)
         logger.info("Sent ProtoOAReconcileReq for account %s", self.account_id)
 
     def _send_deal_list(self) -> None:
@@ -413,7 +413,7 @@ class QueryWorker:
             toTimestamp=now_ms,
             maxRows=max_rows,
         )
-        self.session.client.send(request)
+        self.session.send(request)
         logger.info(
             "Sent ProtoOADealListReq (maxRows=%d, windowDays=%d)",
             max_rows,
@@ -459,7 +459,7 @@ class QueryWorker:
         request = ProtoOACancelOrderReq(
             ctidTraderAccountId=self.account_id, orderId=order_id
         )
-        self.session.client.send(request)
+        self.session.send(request)
         logger.info("Sent ProtoOACancelOrderReq for order %s", order_id)
 
     def _send_modify_order(self) -> None:
@@ -501,7 +501,7 @@ class QueryWorker:
             positionId=position_id,
             volume=volume,
         )
-        self.session.client.send(request)
+        self.session.send(request)
         logger.info(
             "Sent ProtoOAClosePositionReq for position %s (volume=%s)",
             position_id,
@@ -561,7 +561,7 @@ class QueryWorker:
             period=period,
             count=max_rows,
         )
-        self.session.client.send(request)
+        self.session.send(request)
         logger.info(
             "Sent ProtoOAGetTrendbarsReq for %s (symbolId=%s, period=%s, count=%d)",
             symbol,
@@ -699,7 +699,7 @@ class QueryWorker:
                     BrokerErrorCode.ORDER_REJECTED,
                 )
                 return
-        self.session.client.send(request)
+        self.session.send(request)
         logger.info(
             "Sent ProtoOAAmendOrderReq for order %s (digits=%d)",
             pending["orderId"],

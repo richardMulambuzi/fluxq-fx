@@ -1259,7 +1259,7 @@ function magneticHover(el) {
     </div>
     {% for key, label, route in nav %}
       <a class="navlink{% if key == active %} on{% endif %}" href="{% url route %}"{% if key == active %} aria-current="page"{% endif %} title="{{ label }}">
-        <span class="nav-ico" aria-hidden="true">{% if key == "dashboard" %}O{% elif key == "markets" %}M{% elif key == "signals" %}S{% elif key == "strategies" %}X{% elif key == "journal" %}J{% elif key == "system" %}H{% elif key == "retention" %}R{% elif key == "settings" %}G{% else %}{{ label|slice:":1" }}{% endif %}</span>
+        <span class="nav-ico" aria-hidden="true">{% if key == "dashboard" %}O{% elif key == "markets" %}M{% elif key == "signals" %}S{% elif key == "strategies" %}X{% elif key == "research" %}Q{% elif key == "journal" %}J{% elif key == "system" %}H{% elif key == "retention" %}R{% elif key == "settings" %}G{% else %}{{ label|slice:":1" }}{% endif %}</span>
         <span class="nav-label">{{ label }}</span>
       </a>
     {% endfor %}

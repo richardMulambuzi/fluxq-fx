@@ -240,6 +240,11 @@ def console_journal(request: HttpRequest) -> HttpResponse:
 def console_settings(request: HttpRequest) -> HttpResponse:
     return _page(request, "settings.html", "settings")
 
+@require_http_methods(["GET", "POST"])
+def console_research(request: HttpRequest) -> HttpResponse:
+    return _page(request, "research.html", "research")
+
+
 
 @require_http_methods(["GET", "POST"])
 def dashboard_logout(request: HttpRequest) -> HttpResponse:

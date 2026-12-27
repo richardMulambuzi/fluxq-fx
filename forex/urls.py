@@ -63,6 +63,8 @@ from forex.market_api.views import (
     market_candles_v2,
     signals_live_v2,
     signals_snr,
+    autotrade_status,
+    autotrade_run_once,
 )
 
 # volume profile API (read-only, AllowAny) - backend-dev
@@ -96,9 +98,11 @@ from forex.retention.views import (
     retention_overview,
 )
 
+from forex.research_api import research_performance, research_export, research_size
 from forex.dashboard_view import (
     console_journal,
     console_markets,
+    console_research,
     console_settings,
     console_signals,
     console_strategies,
@@ -189,6 +193,11 @@ urlpatterns = [
     path('api/market/candles-v2/', market_candles_v2, name='api-market-candles-v2'),
     path('api/signals/live-v2/', signals_live_v2, name='api-signals-live-v2'),
     path('api/v1/signals/snr/', signals_snr, name='api-signals-snr'),
+    path('api/autotrade/status/', autotrade_status, name='api-autotrade-status'),
+    path('api/autotrade/run-once/', autotrade_run_once, name='api-autotrade-run-once'),
+    path('api/research/performance/', research_performance, name='api-research-performance'),
+    path('api/research/export/', research_export, name='api-research-export'),
+    path('api/research/size/', research_size, name='api-research-size'),
 
     # Volume Profile API (read-only, AllowAny)
     path('api/volume-profile/current/', volume_profile_current, name='api-volume-profile-current'),
@@ -226,6 +235,7 @@ urlpatterns = [
     path('markets/', console_markets, name='console-markets'),
     path('signals/', console_signals, name='console-signals'),
     path('strategies/', console_strategies, name='console-strategies'),
+    path('research/', console_research, name='console-research'),
     path('journal/', console_journal, name='console-journal'),
     path('system/', console_system, name='console-system'),
     path('settings/', console_settings, name='console-settings'),

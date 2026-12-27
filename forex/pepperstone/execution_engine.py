@@ -228,7 +228,7 @@ class TradeExecutor:
                 label="fluxq-auto-fx",
                 comment="Market order via fluxq_fx TradeExecutor",
             )
-            send_deferred = session.client.send(order)
+            send_deferred = session.send(order)
             send_deferred.addErrback(
                 lambda failure: logger.error(
                     "NewOrderReq send failed: %s",
