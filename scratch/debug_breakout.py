@@ -11,7 +11,7 @@ os.environ["SNR_MALAYSIAN_ANALYZERS"] = "snr,breakout"
 logging.basicConfig(level=logging.WARNING)
 logging.getLogger("clickhouse_connect").setLevel(logging.WARNING)
 
-sys.path.insert(0, "/Users/richardmlambuzi/Documents/microlink_fx/microlink_fx_api")
+sys.path.insert(0, "/Users/richardmlambuzi/Documents/fluxq_fx/fluxq_fx_api")
 
 from forex.backtest.parser import parse_tf_csv
 from forex.analysis.signal_engine import SignalEngine
@@ -20,7 +20,7 @@ from forex.analysis.snr_breakout import analyze_breakout
 
 
 def load_data():
-    m1_path = "/Users/richardmlambuzi/Documents/microlink_fx/historical-data/XAGUSD_2026/XAUUSD_OCT01-09_2026_M1.csv"
+    m1_path = "/Users/richardmlambuzi/Documents/fluxq_fx/historical-data/XAGUSD_2026/XAUUSD_OCT01-09_2026_M1.csv"
     
     with open(m1_path) as f:
         m1_candles = parse_tf_csv(f, symbol="XAUUSD", timeframe=60)

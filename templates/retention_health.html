@@ -1,39 +1,45 @@
 {% extends "base.html" %}
-{% block page_title %}Retention health - MicroLink FX{% endblock %}
-{% block page_sub %}worker health{% endblock %}
+{% block page_title %}Retention health - FluxQ FX{% endblock %}
+{% block page_sub %}health & drift{% endblock %}
+{% block hero_variant %}hero-compact{% endblock %}
+{% block hero_eyebrow %}DATA RETENTION{% endblock %}
+{% block hero_title %}Storage <span class="accent-word">health.</span>{% endblock %}
+{% block hero_lead %}Monitor retention worker health and data drift — so storage stays predictable and safe.{% endblock %}
+{% block hero_meta %}
+  <div class="hero-ribbon">
+    <div class="ribbon-item"><span class="ribbon-label">Worker</span><div class="ribbon-value" style="font-size:22px;">Health</div></div>
+    <div class="ribbon-item"><span class="ribbon-label">Check</span><div class="ribbon-value" style="font-size:22px;">Drift</div></div>
+    <div class="ribbon-item"><span class="ribbon-label">Goal</span><div class="ribbon-value" style="font-size:22px;">Predictable</div></div>
+  </div>
+{% endblock %}
 
 {% block body %}
-  <section class="panel">
-    <h2>Worker health</h2>
-    <div id="health-worker"></div>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Worker</span><h2>Worker health</h2><p class="sub" style="margin-top:8px;">Latest retention worker status and execution signals.</p></div></div>
+    <div class="card-surface" id="health-worker"><p class="muted">Loading worker health…</p></div>
   </section>
-  <section class="panel">
-    <h2>Drift detection</h2>
-    <table>
-      <thead><tr><th>Table</th><th>Configured (days)</th><th>Actual age (days)</th><th>Drift (days)</th><th>Status</th></tr></thead>
-      <tbody id="health-drift"></tbody>
-    </table>
+
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Integrity</span><h2>Drift detection</h2><p class="sub" style="margin-top:8px;">Compare configured retention against actual stored partitions.</p></div></div>
+    <div class="card-surface" id="health-drift"><p class="muted">Loading drift status…</p></div>
   </section>
 {% endblock %}
 
 {% block page_js %}
-function loadHealth() {
-  get(REL + "retention/health/").then(function (d) {
-    var h = d.data || {};
-    var w = h.worker || {};
-    var el = document.getElementById("health-worker");
-    if (el) el.innerHTML = '<p class="sub">Worker: ' + esc(w.worker_id || "-")
-      + ' &middot; Last run: ' + esc(w.last_run_at || "-")
-      + ' &middot; Last success: ' + esc(w.last_success_at || "-")
-      + ' &middot; Partitions dropped: ' + esc(w.partitions_dropped_total || 0)
-      + '</p><p class="sub">Last error: ' + esc(w.last_error || "none") + '</p>';
-    var items = h.drift || [];
-    rows("health-drift", items, function (dr) {
-      return td(dr.table) + td(dr.configured_days, "n") + td(dr.actual_age_days, "n")
-        + td(dr.drift_days, "n") + td(dr.drifting ? "DRIFTING" : "OK");
-    }, 5);
-  }).catch(onErr("health-worker", "ERROR"));
-}
-loadHealth();
-setInterval(loadHealth, 30000);
+get(REL + "retention/health/").then(function (d) {
+  var w = (d.data && d.data.worker) || {};
+  var el = document.getElementById("health-worker");
+  if (el) el.innerHTML = '<div class="kv"><span class="k">Status</span><span>' + esc(w.status || "unknown") + '</span></div>'
+    + '<div class="kv"><span class="k">Last run</span><span>' + esc(when(w.last_run_at) || "-") + '</span></div>'
+    + '<div class="kv"><span class="k">Partitions dropped</span><span>' + esc(w.partitions_dropped ?? "-") + '</span></div>'
+    + '<div class="kv"><span class="k">Message</span><span>' + esc(w.message || "-") + '</span></div>';
+  var dr = (d.data && d.data.drift) || [];
+  var de = document.getElementById("health-drift");
+  if (de) de.innerHTML = dr.length ? ('<ul style="margin:0;padding-left:18px;color:var(--ink-dim)">' + dr.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>') : '<p class="muted">No drift detected.</p>';
+}).catch(function () {
+  var el = document.getElementById("health-worker");
+  if (el) el.innerHTML = '<p class="muted">Health data unavailable.</p>';
+  var de = document.getElementById("health-drift");
+  if (de) de.innerHTML = '<p class="muted">Drift data unavailable.</p>';
+});
 {% endblock %}

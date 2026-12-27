@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block page_title %}Journal - FluxQ FX{% endblock %}
+{% block page_sub %}trade journal{% endblock %}
+{% block hero_variant %}hero-split{% endblock %}
+{% block hero_eyebrow %}TRADE JOURNAL{% endblock %}
+{% block hero_title %}Your edge, <span class="accent-word">documented.</span>{% endblock %}
+{% block hero_lead %}An automated journal built from FluxQ signals and trade data — so performance is measured, not guessed.{% endblock %}
+{% block hero_meta %}<span class="hero-pill">Auto-logged</span><span class="hero-pill ghost">Performance stats</span>{% endblock %}
+{% block hero_note %}FluxQ FX · Automated journal{% endblock %}
+
+{% block body %}
+  <section class="banner reveal" id="journal-stats">
+    <div class="cell"><span class="k">Journaled trades</span><span class="big n" id="j-total">-</span></div>
+    <div class="cell"><span class="k">Win rate</span><span class="big n" id="j-winrate">-</span></div>
+    <div class="cell"><span class="k">Profit factor</span><span class="big n" id="j-pf">-</span></div>
+    <div class="cell"><span class="k">Net P/L</span><span class="big n" id="j-pnl">-</span></div>
+    <div class="cell"><span class="k">Avg R:R</span><span class="big n" id="j-rr">-</span></div>
+  </section>
+
+  <section class="panel reveal">
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">Automated journal</span>
+        <h2>Trade log <span class="muted" id="j-meta"></span></h2>
+        <p class="sub" style="margin-top:8px;">Auto-built from FluxQ signals/history. Outcomes show when execution data is available.</p>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <select id="j-filter" class="select-premium" aria-label="Filter">
+          <option value="all">All</option>
+          <option value="BUY">Buys</option>
+          <option value="SELL">Sells</option>
+        </select>
+        <button type="button" class="btn btn-outline" id="j-refresh">Refresh</button>
+      </div>
+    </div>
+    <div class="card-surface" style="padding:0;overflow:hidden;">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="n">Entry</th><th class="n">SL</th><th class="n">TP</th><th class="n">R:R</th><th>Outcome</th><th class="n">P/L</th></tr></thead>
+          <tbody id="j-rows"><tr><td colspan="10" class="empty-row">Loading journal…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+{% endblock %}
+
+{% block page_js %}
+var JOURNAL = [];
+function pick(o, keys, d) {
+  for (var i=0;i<keys.length;i++){ var k=keys[i]; if(o && o[k] !== undefined && o[k] !== null && o[k] !== "") return o[k]; }
+  return d;
+}
+function numVal(v){ var n=Number(v); return isFinite(n)?n:null; }
+function fmt(v,d){ var n=numVal(v); return n===null?'-':n.toFixed(d==null?2:d); }
+function sideOf(s){ return String(pick(s,['side','direction','signal','action'],'')).toUpperCase(); }
+function outcomeOf(s){
+  var o = String(pick(s,['outcome','result','status'],'')).toLowerCase();
+  var pnl = numVal(pick(s,['pnl','profit','pl','pnl_usd'], null));
+  if (o) return o;
+  if (pnl === null) return 'open';
+  if (pnl > 0) return 'win';
+  if (pnl < 0) return 'loss';
+  return 'breakeven';
+}
+function rrOf(s){
+  var rr=numVal(pick(s,['rr','risk_reward','rr_ratio','reward_risk'], null));
+  if (rr!==null) return rr;
+  var entry=numVal(pick(s,['entry','entry_price','price','open'],null));
+  var sl=numVal(pick(s,['sl','stop_loss'],null));
+  var tp=numVal(pick(s,['tp','take_profit'],null));
+  if(entry===null||sl===null||tp===null) return null;
+  var risk=Math.abs(entry-sl); if(!risk) return null;
+  return Math.abs(tp-entry)/risk;
+}
+function renderJournal(){
+  var filter=document.getElementById('j-filter').value;
+  var items=JOURNAL.filter(function(s){ return filter==='all' || sideOf(s)===filter; });
+  var wins=0, losses=0, pnlSum=0, pnlN=0, rrSum=0, rrN=0, grossWin=0, grossLoss=0;
+  items.forEach(function(s){
+    var o=outcomeOf(s); if(o==='win') wins++; if(o==='loss') losses++;
+    var pnl=numVal(pick(s,['pnl','profit','pl','pnl_usd'], null));
+    if(pnl!==null){ pnlSum+=pnl; pnlN++; if(pnl>0) grossWin+=pnl; if(pnl<0) grossLoss+=Math.abs(pnl); }
+    var rr=rrOf(s); if(rr!==null){ rrSum+=rr; rrN++; }
+  });
+  var closed=wins+losses;
+  text('j-total', String(items.length));
+  text('j-winrate', closed ? Math.round((wins/closed)*100)+'%' : (items.length ? 'No outcomes' : '-'));
+  text('j-pf', grossLoss>0 ? (grossWin/grossLoss).toFixed(2) : (grossWin>0 ? '∞' : '-'));
+  text('j-pnl', pnlN ? (pnlSum>=0?'+':'')+pnlSum.toFixed(2) : '-');
+  text('j-rr', rrN ? (rrSum/rrN).toFixed(2) : '-');
+  var meta=document.getElementById('j-meta');
+  if(meta) meta.textContent = items.length ? ('(' + items.length + ' entries)') : '';
+
+  rows('j-rows', items, function(s){
+    var o=outcomeOf(s);
+    var pnl=numVal(pick(s,['pnl','profit','pl','pnl_usd'], null));
+    var rr=rrOf(s);
+    var cls=o==='win'?'buy':(o==='loss'?'sell':'');
+    var t=pick(s,['time','created_at','timestamp','opened_at','closed_at'],null);
+    var whenTxt = (typeof when==='function') ? when(t) : (t||'-');
+    return td(esc(whenTxt)) + td(esc(pick(s,['symbol','pair'],'-'))) + td(esc(sideOf(s)||'-'))
+      + td(esc(pick(s,['strategy','strategy_name','source'],'-')))
+      + td(fmt(pick(s,['entry','entry_price','price','open'],null),5),'n')
+      + td(fmt(pick(s,['sl','stop_loss'],null),5),'n')
+      + td(fmt(pick(s,['tp','take_profit'],null),5),'n')
+      + td(rr===null?'-':rr.toFixed(2),'n')
+      + '<td class="'+cls+'">'+esc(o)+'</td>'
+      + td(pnl===null?'-':((pnl>=0?'+':'')+pnl.toFixed(2)),'n '+cls);
+  }, 10, 'No journal entries yet. Signals will appear here automatically.');
+}
+
+function loadJournal(){
+  get(REL + "signals/history/?limit=200").then(function(d){
+    JOURNAL = (d && (d.signals || d.items || d.data || d.results)) || [];
+    renderJournal();
+  }).catch(function(){
+    // fallback to live-v2
+    get(REL + "signals/live-v2/?limit=200").then(function(d){
+      JOURNAL = (d && (d.signals || d.items || d.data || d.results)) || [];
+      renderJournal();
+    }).catch(function(){ JOURNAL=[]; renderJournal(); });
+  });
+}
+document.getElementById('j-filter').addEventListener('change', renderJournal);
+document.getElementById('j-refresh').addEventListener('click', loadJournal);
+loadJournal();
+{% endblock %}

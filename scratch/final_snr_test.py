@@ -14,7 +14,7 @@ import logging
 logging.basicConfig(level=logging.WARNING)
 logging.getLogger("clickhouse_connect").setLevel(logging.WARNING)
 
-sys.path.insert(0, "/Users/richardmlambuzi/Documents/microlink_fx/microlink_fx_api")
+sys.path.insert(0, "/Users/richardmlambuzi/Documents/fluxq_fx/fluxq_fx_api")
 
 from forex.backtest.parser import parse_tf_csv
 from forex.backtest.engine import BacktestEngine
@@ -22,7 +22,7 @@ from forex.analysis.signal_engine import funnel_snapshot, bump_funnel
 
 
 def load_data():
-    m1_path = "/Users/richardmlambuzi/Documents/microlink_fx/historical-data/XAGUSD_2026/XAUUSD_OCT01-09_2026_M1.csv"
+    m1_path = "/Users/richardmlambuzi/Documents/fluxq_fx/historical-data/XAGUSD_2026/XAUUSD_OCT01-09_2026_M1.csv"
     
     with open(m1_path) as f:
         m1_candles = parse_tf_csv(f, symbol="XAUUSD", timeframe=60)
@@ -283,7 +283,7 @@ def main():
     
     # CSV export
     if signals:
-        csv_path = "/Users/richardmlambuzi/Documents/microlink_fx/microlink_fx_api/snr_signals_analysis.csv"
+        csv_path = "/Users/richardmlambuzi/Documents/fluxq_fx/fluxq_fx_api/snr_signals_analysis.csv"
         with open(csv_path, 'w', newline='') as f:
             writer = csv.DictWriter(f, fieldnames=signals[0].keys())
             writer.writeheader()

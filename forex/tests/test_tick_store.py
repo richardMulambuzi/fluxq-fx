@@ -24,20 +24,20 @@ class TickStoreTests(unittest.TestCase):
         return (symbol, 2000.0, 2000.5, 0.5, 2, ts_ms)
 
     def test_from_env_disabled_when_unset(self) -> None:
-        os.environ.pop("MICROLINK_TICK_STORE", None)
+        os.environ.pop("FLUXQ_TICK_STORE", None)
         self.assertIsNone(self.TickStore.from_env())
 
     def test_from_env_reads_path_and_cap(self) -> None:
-        os.environ["MICROLINK_TICK_STORE"] = self.path
-        os.environ["MICROLINK_TICK_MAX_ROWS"] = "5000"
+        os.environ["FLUXQ_TICK_STORE"] = self.path
+        os.environ["FLUXQ_TICK_MAX_ROWS"] = "5000"
         try:
             store = self.TickStore.from_env()
             self.assertIsNotNone(store)
             self.assertEqual(store.path, self.path)
             self.assertEqual(store.max_rows, 5000)
         finally:
-            os.environ.pop("MICROLINK_TICK_STORE", None)
-            os.environ.pop("MICROLINK_TICK_MAX_ROWS", None)
+            os.environ.pop("FLUXQ_TICK_STORE", None)
+            os.environ.pop("FLUXQ_TICK_MAX_ROWS", None)
 
     def test_write_then_counts_survive_reopen(self) -> None:
         store = self.TickStore(self.path)

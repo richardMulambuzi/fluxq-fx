@@ -1,32 +1,43 @@
 {% extends "base.html" %}
 {% block page_title %}Retention - {{ table }}{% endblock %}
 {% block page_sub %}{{ table }} retention{% endblock %}
+{% block hero_variant %}hero-compact{% endblock %}
+{% block hero_eyebrow %}Data Retention{% endblock %}
+{% block hero_title %}{{ table }} <span class="accent-word">retention.</span>{% endblock %}
+{% block hero_lead %}Inspect partitions, understand storage by timeframe, and adjust the retention window with a safe preview before applying.{% endblock %}
+{% block hero_meta %}
+  <div class="hero-ribbon">
+    <div class="ribbon-item"><span class="ribbon-label">Table</span><div class="ribbon-value" style="font-size:22px;">{{ table }}</div></div>
+    <div class="ribbon-item"><span class="ribbon-label">Action</span><div class="ribbon-value" style="font-size:22px;">Preview then apply</div></div>
+    <div class="ribbon-item"><span class="ribbon-label">Engine</span><div class="ribbon-value" style="font-size:22px;">ClickHouse</div></div>
+  </div>
+{% endblock %}
 
 {% block body %}
-  <section class="panel">
-    <h2>{{ table }}</h2>
-    <div id="detail-config"></div>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Current policy</span><h2>{{ table }}</h2></div></div>
+    <div class="card-surface" id="detail-config"><p class="muted">Loading retention config…</p></div>
   </section>
 
-  <section class="panel">
-    <h2>Summary by timeframe</h2>
-    <p class="sub">How much data is stored per timeframe. Older partitions are dropped automatically by the retention worker.</p>
-    <table>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Storage</span><h2>Summary by timeframe</h2><p class="sub" style="margin-top:8px;">How much data is stored per timeframe. Older partitions are dropped automatically by the retention worker.</p></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
       <thead><tr><th>Timeframe</th><th>Partitions</th><th>Rows</th><th>Bytes</th></tr></thead>
-      <tbody id="summary-table"></tbody>
-    </table>
+      <tbody id="summary-table"><tr><td colspan="4" class="empty-row">Loading…</td></tr></tbody>
+    </table></div></div>
   </section>
 
-  <section class="panel">
-    <h2>Change retention</h2>
-    <p class="sub" id="current-info"></p>
-    <div class="preset-row" id="presets"></div>
-    <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-      <label style="font-size:13px;color:var(--dim);">Custom days: <input type="number" id="new-days" min="7" max="730" style="width:80px;" /></label>
-      <button type="button" class="icon-btn" id="preview-btn">Preview</button>
-      <button type="button" class="icon-btn" id="apply-btn">Apply</button>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Adjust</span><h2>Change retention</h2><p class="sub" style="margin-top:8px;" id="current-info">Choose a retention window.</p></div></div>
+    <div class="card-surface">
+      <div class="preset-row" id="presets"></div>
+      <div style="margin-top:16px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
+        <label class="field" style="font-size:13px;color:var(--dim);">Custom days<input type="number" id="new-days" min="7" max="730" style="width:120px;" /></label>
+        <button type="button" class="icon-btn" id="preview-btn">Preview</button>
+        <button type="button" class="btn primary" id="apply-btn">Apply</button>
+      </div>
+      <div id="preview-result" style="margin-top:14px;"></div>
     </div>
-    <div id="preview-result" style="margin-top:12px;"></div>
   </section>
 {% endblock %}
 

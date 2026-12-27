@@ -298,14 +298,14 @@ class Signal:
             "createdAt": created_z,
             "status": _STATUS_V1_BY_STATE.get(self.state, "PENDING"),
             "source": {
-                "platform": "microlink_fx",
+                "platform": "fluxq_fx",
                 "signalType": _SIGNAL_TYPE_BY_STRATEGY.get(norm_strategy, norm_strategy or "price_breakout"),
                 "tags": list(dict.fromkeys(
                     t for t in [self.strategy, self.timeframe, self.market_regime, *self.source_strategies] if t
                 )),
             },
             "target": {
-                "platform": "microlink_fx",
+                "platform": "fluxq_fx",
                 "account": "default",
                 "clientOrderId": self.signal_id,
             },

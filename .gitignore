@@ -15,3 +15,4 @@ _archive/
 .tmp/
 node_modules/
 historical-data/
+signals/

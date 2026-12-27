@@ -1,0 +1,25 @@
+[Unit]
+Description=FluxQ FX API database migration and static collection
+Before=fluxq-api.service
+Wants=fluxq-api.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/bin/mkdir -p /opt/apps/fluxq-api/data/signals
+ExecStartPre=/usr/bin/touch /opt/apps/fluxq-api/data/db.sqlite3
+ExecStart=/usr/bin/podman run --rm --network=host \
+  --volume /opt/apps/fluxq-api/data/db.sqlite3:/app/db.sqlite3:Z \
+  --volume /opt/apps/fluxq-api/data/signals:/app/signals:Z \
+  --env-file /opt/apps/fluxq-api/app.env \
+  fluxq-api:local \
+  python manage.py migrate --noinput
+ExecStart=/usr/bin/podman run --rm --network=host \
+  --volume /opt/apps/fluxq-api/data/db.sqlite3:/app/db.sqlite3:Z \
+  --volume /opt/apps/fluxq-api/data/signals:/app/signals:Z \
+  --env-file /opt/apps/fluxq-api/app.env \
+  fluxq-api:local \
+  python manage.py collectstatic --noinput
+
+[Install]
+WantedBy=multi-user.target

@@ -1,60 +1,121 @@
 {% extends "base.html" %}
-{% block page_title %}Overview - MicroLink FX{% endblock %}
+{% block page_title %}Overview - FluxQ FX{% endblock %}
 {% block page_sub %}overview{% endblock %}
+{% block hero_eyebrow %}LIVE MARKET INTELLIGENCE{% endblock %}
+{% block hero_title %}Trade with clarity.{% endblock %}
+{% block hero_lead %}Real-time FX signals, structure, and execution context — in one focused console.{% endblock %}
+{% block hero_meta %}<a class="hero-pill" href="#banner">View Live Data</a><a class="hero-pill ghost" href="{% url 'console-signals' %}">Explore Signals ↓</a>{% endblock %}
+{% block hero_note %}FluxQ FX Console · CAT UTC+2 · Live market feed{% endblock %}
 
 {% block body %}
+  <div class="section-head reveal" style="margin-top:8px;">
+    <div>
+      <span class="section-kicker">At a glance</span>
+      <h2 style="margin:0;font-size:clamp(22px,2.6vw,34px);letter-spacing:-.03em;">System pulse</h2>
+    </div>
+  </div>
   <section class="banner" id="banner">
-    <div class="cell"><span class="k">API</span><span class="big" id="api-state">-</span></div>
-    <div class="cell"><span class="k">Tick feed</span><span class="big" id="feed-state">-</span></div>
-    <div class="cell"><span class="k">Ticks / min</span><span class="big" id="ticks-minute">-</span></div>
-    <div class="cell"><span class="k">Signals</span><span class="big" id="signal-count">-</span></div>
-    <div class="cell"><span class="k">Up stream</span><span class="big n" id="last-update">-</span></div>
+    <div class="cell reveal"><span class="k">API</span><span class="big" id="api-state">-</span></div>
+    <div class="cell reveal"><span class="k">Tick feed</span><span class="big" id="feed-state">-</span></div>
+    <div class="cell reveal"><span class="k">Ticks / min</span><span class="big" id="ticks-minute">-</span></div>
+    <div class="cell reveal"><span class="k">Signals</span><span class="big" id="signal-count">-</span></div>
+    <div class="cell reveal"><span class="k">Up stream</span><span class="big n" id="last-update">-</span></div>
     <div class="bar" id="tick-bar"><i></i></div>
   </section>
 
-  <section class="panel">
-    <h2>Candles <span class="muted" id="chart-meta"></span></h2>
-    <div class="chart-head">
-      <select id="chart-symbol" aria-label="Chart symbol"></select>
-      <span class="tf btn-group" role="group" aria-label="Chart timeframe">
-        <button type="button" class="icon-btn" data-tf="1m">1M</button>
-        <button type="button" class="icon-btn" data-tf="5m">5M</button>
-        <button type="button" class="icon-btn on" data-tf="15m">15M</button>
-        <button type="button" class="icon-btn" data-tf="1h">1H</button>
-        <button type="button" class="icon-btn" data-tf="4h">4H</button>
-      </span>
-      <span class="live-indicator" id="live-indicator">● LIVE</span>
-      <span class="legend muted" id="chart-legend">SMA 20</span>
+  <section class="panel reveal">
+    <div class="studio-split">
+      <div class="studio-copy">
+        <div class="kicker-line"><span>The studio</span></div>
+        <h2 style="margin-bottom:10px;">Built for market clarity</h2>
+        <p class="sub" style="max-width:520px;">FluxQ brings ticks, structure, and signals into one calm workspace — so decisions are made with context, not noise.</p>
+        <div class="feature-list">
+          <div class="feature-item"><div class="name">Structure-first</div><div class="desc">Swings, BOS and CHOCH mapped against live price action.</div></div>
+          <div class="feature-item"><div class="name">Signal context</div><div class="desc">Every signal carries the setup and market state behind it.</div></div>
+        </div>
+      </div>
+      <div class="studio-visual">
+        <div class="photo-frame">
+          <div class="frame-bg"></div>
+          <div class="frame-overlay"></div>
+          <div class="frame-metric"><span class="k">Mode</span><span class="v">Live</span></div>
+          <div class="frame-label">FluxQ / Market Intelligence</div>
+        </div>
+      </div>
     </div>
-    <div class="chartwrap">
+  </section>
+
+  <section class="panel panel-chart reveal">
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">Market view</span>
+        <h2>Candles <span class="muted" id="chart-meta"></span></h2>
+      </div>
+      <div class="chart-head">
+        <select id="chart-symbol" aria-label="Chart symbol" class="select-premium"></select>
+        <span class="tf btn-group" role="group" aria-label="Chart timeframe">
+          <button type="button" class="icon-btn" data-tf="1m">1M</button>
+          <button type="button" class="icon-btn" data-tf="5m">5M</button>
+          <button type="button" class="icon-btn on" data-tf="15m">15M</button>
+          <button type="button" class="icon-btn" data-tf="1h">1H</button>
+          <button type="button" class="icon-btn" data-tf="4h">4H</button>
+        </span>
+        <span class="live-indicator" id="live-indicator"><span class="live-dot"></span>LIVE</span>
+        <span class="legend muted" id="chart-legend">SMA 20</span>
+      </div>
+    </div>
+    <div class="chartwrap card-surface">
       <canvas id="chart-canvas" aria-label="Price chart"></canvas>
-      <div class="empty" id="chart-empty">loading candles…</div>
-    </div>
-  </section>
-
-  <section class="panel">
-    <h2>Price action <span class="muted" id="pa-meta"></span></h2>
-    <div class="grid">
-      <div>
-        <h3 class="sub" style="margin:0 0 8px">Highest / lowest per day</h3>
-        <table>
-          <thead><tr><th>Day</th><th class="n">High</th><th class="n">Low</th><th class="n">Range</th></tr></thead>
-          <tbody id="pa-daily"></tbody>
-        </table>
-      </div>
-      <div>
-        <h3 class="sub" style="margin:0 0 8px">Highest / lowest per 4 hours</h3>
-        <table>
-          <thead><tr><th>4H window</th><th class="n">High</th><th class="n">Low</th><th class="n">Range</th></tr></thead>
-          <tbody id="pa-4h"></tbody>
-        </table>
+      <div class="empty empty-state" id="chart-empty">
+        <div class="empty-orb"></div>
+        <p class="empty-title">Waiting for market candles</p>
+        <p class="empty-sub">Connect ClickHouse/tick feed or load data to see live price action.</p>
       </div>
     </div>
   </section>
 
-  <section class="panel">
-    <h2>Live tick data <span class="muted">real-time price feed</span></h2>
-    <div class="live-ticker" id="live-ticker"></div>
+  <section class="panel reveal">
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">Structure</span>
+        <h2>Price action <span class="muted" id="pa-meta"></span></h2>
+      </div>
+    </div>
+    <div class="grid two-col">
+      <div class="card-surface padded">
+        <h3 class="sub section-sub">Highest / lowest per day</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Day</th><th class="n">High</th><th class="n">Low</th><th class="n">Range</th></tr></thead>
+            <tbody id="pa-daily"><tr><td colspan="4" class="empty-row">No daily range data yet.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card-surface padded">
+        <h3 class="sub section-sub">Highest / lowest per 4 hours</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>4H window</th><th class="n">High</th><th class="n">Low</th><th class="n">Range</th></tr></thead>
+            <tbody id="pa-4h"><tr><td colspan="4" class="empty-row">No 4H range data yet.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel reveal">
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">Live feed</span>
+        <h2>Live tick data <span class="muted">real-time price feed</span></h2>
+      </div>
+    </div>
+    <div class="live-ticker ticker-grid" id="live-ticker">
+      <div class="empty-state inline">
+        <p class="empty-title">No live tick data yet</p>
+        <p class="empty-sub">Ticks will appear here when the feed is connected.</p>
+      </div>
+    </div>
   </section>
 {% endblock %}
 
@@ -97,7 +158,7 @@ function drawChart() {
 
   var cs = CHART.candles;
   if (!cs.length) {
-    if (empty) { empty.hidden = false; empty.textContent = "no candles yet for this symbol"; }
+    if (empty) { empty.hidden = false; var t=empty.querySelector('.empty-title'); var sub=empty.querySelector('.empty-sub'); if(t) t.textContent='No candles for ' + CHART.symbol; if(sub) sub.textContent='Connect ClickHouse/tick feed or load data to see live price action.'; if(!t) empty.textContent='No candles yet for this symbol'; }
     if (meta) meta.textContent = CHART.symbol + " " + CHART.tf;
     return;
   }
@@ -295,7 +356,7 @@ function paintLiveTicker() {
   }).join("");
 }
 
-window.microlinkOnTick = function (symbol, bid) {
+window.fluxqOnTick = function (symbol, bid) {
   if (symbol === CHART.symbol) applyTick(bid);
   scheduleTicker();
 };
@@ -365,7 +426,7 @@ function refresh() {
 initChart();
 loadChart(true);
 refresh();
-microlinkSubscribe(function () {
+fluxqSubscribe(function () {
   refresh();
   loadChart(false);
 });

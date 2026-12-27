@@ -74,7 +74,7 @@ _EMAIL_TEMPLATE = """<!doctype html>
       <div style="height:3px;background:linear-gradient(90deg,%(accent)s,rgba(56,189,248,0.95),rgba(168,85,247,0.95));"></div>
 
       <div style="padding:26px 28px 20px;">
-        <div style="font-size:10px;letter-spacing:3px;text-transform:uppercase;color:rgba(255,255,255,0.42);font-weight:700;">microlink engine signal</div>
+        <div style="font-size:10px;letter-spacing:3px;text-transform:uppercase;color:rgba(255,255,255,0.42);font-weight:700;">fluxq engine signal</div>
         <div style="margin-top:12px;font-size:34px;line-height:1;font-weight:800;color:#ffffff;letter-spacing:-1px;">%(symbol)s<span style="display:inline-block;vertical-align:middle;margin-left:10px;padding:5px 12px;border-radius:999px;font-size:11px;letter-spacing:1.6px;font-weight:800;color:#05070c;background:%(accent)s;">%(direction)s</span></div>
         <div style="margin-top:10px;font-size:12px;color:rgba(255,255,255,0.55);">%(status)s</div>
       </div>
@@ -112,7 +112,7 @@ _EMAIL_TEMPLATE = """<!doctype html>
       </div>
 
       <div style="padding:16px 28px 24px;font-size:10.5px;line-height:1.7;color:rgba(255,255,255,0.34);border-top:1px solid rgba(255,255,255,0.07);">
-        Generated %(generated)s by the microlink engine. All times are Central Africa Time (UTC+2).<br>
+        Generated %(generated)s by the fluxq engine. All times are Central Africa Time (UTC+2).<br>
         A signal is a setup, not a promise. The stop loss is where the idea is wrong.
       </div>
 

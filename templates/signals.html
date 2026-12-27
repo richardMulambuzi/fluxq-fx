@@ -1,6 +1,40 @@
 {% extends "base.html" %}
-{% block page_title %}Signals - MicroLink FX{% endblock %}
+{% block page_title %}Signals - FluxQ FX{% endblock %}
 {% block page_sub %}signal pipeline{% endblock %}
+{% block hero %}
+<section class="page-hero-shell hero-split hero-split-mirror">
+  <div class="page-hero-inner">
+    <p class="eyebrow hero-reveal">EXPLORE</p>
+    <h1 class="hero-title hero-reveal">The Signal Pipeline</h1>
+    <p class="hero-lead hero-reveal">Every alert backed by structure, confidence, and context — so you see not just what, but why.</p>
+  </div>
+  <div class="hero-split-grid reverse">
+    <div class="hero-split-copy hero-reveal">
+      <span class="kicker">DRIVEN BY</span>
+      <h3>Signals with context.</h3>
+      <p>FluxQ Signals doesn't just fire alerts. It reads structure, measures confidence, and shows the pipeline behind each setup — so you can act with conviction, not guesswork.</p>
+      <div class="values">
+        <div><h4>Structure</h4><p>Signals grounded in market structure and price action.</p></div>
+        <div><h4>Confidence</h4><p>Clear scoring so you know the weight behind each alert.</p></div>
+        <div><h4>Timing</h4><p>Setups surfaced when the conditions actually align.</p></div>
+        <div><h4>Transparency</h4><p>See the pipeline, not just the output.</p></div>
+      </div>
+    </div>
+    <div class="hero-visual dark hero-reveal">
+      <div class="visual-label"><span>Signal flow</span><span>Live</span></div>
+      <div class="visual-frame">
+        <div class="visual-grid"></div>
+        <div class="visual-rows">
+          <div class="visual-row"><span>EURUSD · BUY</span><span class="v">0.86 conf</span></div>
+          <div class="visual-row"><span>XAUUSD · SELL</span><span class="v">0.74 conf</span></div>
+          <div class="visual-row"><span>GBPUSD · WAIT</span><span class="v">0.41 conf</span></div>
+        </div>
+        <div class="big-mark">FX</div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
 
 {% block body %}
   <section class="banner" id="banner">
@@ -11,74 +45,70 @@
     <div class="bar" id="tick-bar"><i></i></div>
   </section>
 
-  <section class="panel">
-    <h2>Signal emails</h2>
-    <p class="sub">Get each new signal by mail in the Weltrade template. One mail per symbol, state and day.</p>
-    <div class="email-card">
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Alerts</span><h2>Signal emails</h2><p class="sub" style="margin-top:8px;">Get each new signal by mail. One mail per symbol, state and day. Manage this in <a href="{% url 'console-settings' %}" style="color:var(--accent);">Settings</a>.</p></div></div>
+    <div class="email-card card-surface" style="padding:20px;">
       <div>
         <div class="notif-time" id="email-address">-</div>
-        <div id="email-state" style="font-size:13px">checking…</div>
+        <div id="email-state" style="font-size:13px;color:var(--ink-mid);">checking…</div>
       </div>
-      <button type="button" class="btn email-toggle-btn" id="email-btn" disabled>…</button>
+      <button type="button" class="btn btn-primary email-toggle-btn" id="email-btn" disabled>…</button>
     </div>
   </section>
 
-  <section class="panel">
-    <h2>Likely setups <span class="muted" id="likely-meta"></span></h2>
-    <p class="sub">Drafts the forming 15M bar would confirm if it closed now. Not signals yet.</p>
-    <table>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Early view</span><h2>Likely setups <span class="muted" id="likely-meta"></span></h2><p class="sub" style="margin-top:8px;">Drafts the forming 15M bar would confirm if it closed now. Not signals yet.</p></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
       <thead><tr><th>Symbol</th><th>Side</th><th>Analyzer</th><th class="n">Entry</th><th class="n">SL</th><th class="n">R:R</th><th class="n">Conf.</th><th>Closes</th></tr></thead>
-      <tbody id="likely"></tbody>
-    </table>
+      <tbody id="likely"><tr><td colspan="8" class="empty-row">No likely setups right now.</td></tr></tbody>
+    </table></div></div>
   </section>
 
-  <section class="panel">
-    <h2>Signals from ClickHouse <span class="muted" id="cards-meta"></span></h2>
-    <p class="sub">Written by the tick engine to the signals table. ClickHouse is the source of truth.</p>
-    <table>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Source of truth</span><h2>Signals from ClickHouse <span class="muted" id="cards-meta"></span></h2><p class="sub" style="margin-top:8px;">Written by the tick engine to the signals table.</p></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
       <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="n">Confidence</th></tr></thead>
-      <tbody id="cards"></tbody>
-    </table>
+      <tbody id="cards"><tr><td colspan="5" class="empty-row">No stored signals yet.</td></tr></tbody>
+    </table></div></div>
   </section>
 
-  <div class="grid">
-    <section class="panel">
-      <h2>Live signals</h2>
-      <table>
+  <div class="grid two-col">
+    <section class="panel reveal">
+      <div class="section-head"><div><span class="section-kicker">Live</span><h2>Live signals</h2></div></div>
+      <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
         <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="n">Hits</th><th class="n">Conf.</th></tr></thead>
-        <tbody id="signals-live"></tbody>
-      </table>
+        <tbody id="signals-live"><tr><td colspan="6" class="empty-row">No live signals.</td></tr></tbody>
+      </table></div></div>
     </section>
 
-    <section class="panel">
-      <h2>Live signals v2</h2>
-      <table>
+    <section class="panel reveal">
+      <div class="section-head"><div><span class="section-kicker">By strategy</span><h2>Live signals v2</h2></div></div>
+      <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
         <thead><tr><th>Strategy</th><th class="n">Count</th><th>Last</th></tr></thead>
-        <tbody id="signals-v2"></tbody>
-      </table>
+        <tbody id="signals-v2"><tr><td colspan="3" class="empty-row">No grouped signals.</td></tr></tbody>
+      </table></div></div>
     </section>
   </div>
 
-  <section class="panel">
-    <h2>Signal history</h2>
-    <table>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">History</span><h2>Signal history</h2></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
       <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="n">Confidence</th></tr></thead>
-      <tbody id="signals-history"></tbody>
-    </table>
+      <tbody id="signals-history"><tr><td colspan="5" class="empty-row">No signal history yet.</td></tr></tbody>
+    </table></div></div>
   </section>
 
-  <section class="panel">
-    <h2>SNR signals <span class="muted">api/v1/signals/snr</span></h2>
-    <table>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">SNR</span><h2>SNR signals <span class="muted">support / resistance</span></h2></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
       <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="n">Confidence</th></tr></thead>
-      <tbody id="signals-snr"></tbody>
-    </table>
+      <tbody id="signals-snr"><tr><td colspan="5" class="empty-row">No SNR signals yet.</td></tr></tbody>
+    </table></div></div>
   </section>
 
-  <section class="panel">
-    <h2>Notifications <span class="muted" id="notif-meta"></span></h2>
-    <p class="sub">Every mail the engine sent, newest first.</p>
-    <div id="notif-list"></div>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Delivery</span><h2>Notifications <span class="muted" id="notif-meta"></span></h2><p class="sub" style="margin-top:8px;">Every mail the engine sent, newest first.</p></div></div>
+    <div id="notif-list" class="card-surface" style="padding:16px;"><p class="empty-row" style="margin:0;">No notifications yet.</p></div>
   </section>
 {% endblock %}
 
@@ -174,12 +204,20 @@ function toggleEmail() {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body,
     credentials: "same-origin"
-  }).then(function (r) { return r.json(); }).then(function (d) {
+  }).then(function (r) { return r.json().then(function(d){ return {ok:r.ok, d:d}; }); }).then(function (res) {
     EMAIL.busy = false;
-    paintEmail({ enabled: true, address: d.address || EMAIL.address, subscribed: !!d.subscribed });
+    if (res.ok && res.d && res.d.success !== false) {
+      paintEmail({ enabled: true, address: res.d.address || EMAIL.address, subscribed: !!res.d.subscribed });
+    } else {
+      paintEmail({ enabled: true, address: EMAIL.address, subscribed: EMAIL.subscribed });
+      var state = document.getElementById("email-state");
+      if (state) state.textContent = (res.d && (res.d.message || res.d.error)) || "Email toggle unavailable";
+    }
   }).catch(function () {
     EMAIL.busy = false;
     paintEmail({ enabled: true, address: EMAIL.address, subscribed: EMAIL.subscribed });
+    var state = document.getElementById("email-state");
+    if (state) state.textContent = "Email toggle unavailable";
   });
 }
 
@@ -216,7 +254,7 @@ function refresh() {
 }
 
 refresh();
-microlinkSubscribe(refresh);          // push from Pusher
+fluxqSubscribe(refresh);          // push from Pusher
 setInterval(refresh, 60000);     // fallback if the socket drops
 {% endblock %}
 {% block foot %}signal pipeline{% endblock %}

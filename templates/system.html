@@ -1,6 +1,17 @@
 {% extends "base.html" %}
-{% block page_title %}System - MicroLink FX{% endblock %}
+{% block page_title %}System - FluxQ FX{% endblock %}
 {% block page_sub %}runtime and health{% endblock %}
+{% block hero %}
+<section class="page-hero-shell hero-minimal">
+  <div class="page-hero-inner">
+    <p class="eyebrow hero-reveal">SYSTEM HEALTH</p>
+    <h1 class="hero-title hero-reveal">Always on.</h1>
+    <p class="hero-lead hero-reveal">Runtime status, services, and infrastructure health — clear, calm, and in one place.</p>
+    <div class="hero-meta hero-reveal"><span class="hero-pill">Status console</span><span class="hero-pill ghost">Runtime &amp; services</span></div>
+  </div>
+  <div class="hero-status-line" aria-hidden="true"></div>
+</section>
+{% endblock %}
 
 {% block body %}
   <section class="banner" id="banner">
@@ -12,39 +23,58 @@
     <div class="bar" id="tick-bar"><i></i></div>
   </section>
 
-  <section class="panel">
-    <h2>Tick store <span class="muted">durable SQLite sink</span></h2>
-    <table>
+  <section class="panel reveal">
+    <div class="studio-split">
+      <div class="studio-copy">
+        <div class="kicker-line"><span>Infrastructure</span></div>
+        <h2 style="margin-bottom:10px;">Calm operations</h2>
+        <p class="sub" style="max-width:520px;">A clear view of runtime health, storage, and signal flow — so issues are visible before they become problems.</p>
+      </div>
+      <div class="studio-visual">
+        <div class="photo-frame" style="aspect-ratio: 16/9;">
+          <div class="frame-bg" style="background:radial-gradient(ellipse 55% 50% at 30% 35%, rgba(80,200,255,.18), transparent 60%), radial-gradient(ellipse 50% 60% at 75% 70%, rgba(253,131,2,.22), transparent 60%), linear-gradient(180deg,#141414,#050505);"></div>
+          <div class="frame-overlay"></div>
+          <div class="frame-metric"><span class="k">Runtime</span><span class="v">Live</span></div>
+          <div class="frame-label">FluxQ / System Health</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Storage</span><h2>Tick store <span class="muted">durable SQLite sink</span></h2></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
       <thead><tr><th>Measure</th><th class="n">Value</th></tr></thead>
       <tbody>
         <tr><td>Rows retained</td><td class="n" id="store-rows">-</td></tr>
         <tr><td>File size</td><td class="n" id="store-size">-</td></tr>
         <tr><td>Newest tick</td><td class="n" id="store-newest">-</td></tr>
       </tbody>
-    </table>
+    </table></div></div>
   </section>
 
-  <section class="panel">
-    <h2>Health counters <span class="muted">api/health</span></h2>
-    <table>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Diagnostics</span><h2>Health counters <span class="muted">api/health</span></h2></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
       <thead><tr><th>Counter</th><th class="n">Value</th></tr></thead>
-      <tbody id="counters"></tbody>
-    </table>
+      <tbody id="counters"><tr><td colspan="2" class="empty-row">No counters loaded.</td></tr></tbody>
+    </table></div></div>
   </section>
 
-  <section class="panel">
-    <h2>Signal directory <span class="muted" id="cards-meta"></span></h2>
-    <table>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Artifacts</span><h2>Signal directory <span class="muted" id="cards-meta"></span></h2></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
       <thead><tr><th>File</th><th class="n">Modified</th><th class="n">Size</th></tr></thead>
-      <tbody id="cards"></tbody>
-    </table>
+      <tbody id="cards"><tr><td colspan="3" class="empty-row">No signal files loaded.</td></tr></tbody>
+    </table></div></div>
   </section>
 
-  <section class="panel">
-    <h2>Realtime self test</h2>
-    <p class="sub">Asks the API to broadcast a tick on the microlink-market channel and reports what it answered.</p>
-    <button type="button" class="icon-btn" id="rt-btn">Run</button>
-    <p class="foot n" id="rt-result">not run yet</p>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Realtime</span><h2>Realtime self test</h2><p class="sub" style="margin-top:8px;">Asks the API to broadcast a tick on the fluxq-market channel and reports what it answered.</p></div></div>
+    <div class="card-surface">
+      <button type="button" class="btn primary" id="rt-btn">Run self test</button>
+      <p class="foot n" id="rt-result" style="margin-top:12px;">not run yet</p>
+    </div>
   </section>
 {% endblock %}
 
@@ -72,6 +102,6 @@ if (rtBtn) {
 }
 
 refresh();
-microlinkSubscribe(refresh);         // push from Pusher
+fluxqSubscribe(refresh);         // push from Pusher
 setInterval(refresh, 60000);    // fallback if the socket drops
 {% endblock %}

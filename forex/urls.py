@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 from django.urls import include, path
+from django.views.generic import RedirectView
 
 # bot setting urls
 from bot_settings.views import save_token_and_strategy
@@ -96,7 +97,9 @@ from forex.retention.views import (
 )
 
 from forex.dashboard_view import (
+    console_journal,
     console_markets,
+    console_settings,
     console_signals,
     console_strategies,
     console_system,
@@ -203,11 +206,12 @@ urlpatterns = [
     # open health-check endpoint (AllowAny, no JWT)
     path('api/health/', HealthCheckView.as_view(), name='api-health'),
 
+    path('', RedirectView.as_view(pattern_name='dashboard', permanent=False)),
     path('dashboard/', dashboard, name='dashboard'),
     path('retention/', retention_overview, name='retention-overview'),
-    path('retention/<str:table>/', retention_detail, name='retention-detail'),
     path('retention/audit/', retention_audit_page, name='retention-audit'),
     path('retention/health/', retention_health_page, name='retention-health'),
+    path('retention/<str:table>/', retention_detail, name='retention-detail'),
     # retention API
     path('api/retention/config/', api_retention_config, name='api-retention-config'),
     path('api/retention/config/<str:table>/', api_retention_config_detail, name='api-retention-config-detail'),
@@ -222,7 +226,9 @@ urlpatterns = [
     path('markets/', console_markets, name='console-markets'),
     path('signals/', console_signals, name='console-signals'),
     path('strategies/', console_strategies, name='console-strategies'),
+    path('journal/', console_journal, name='console-journal'),
     path('system/', console_system, name='console-system'),
+    path('settings/', console_settings, name='console-settings'),
 
     # backtest engine (JWT-protected) - backend-dev
     path('api/backtest/upload/', backtest_upload, name='api-backtest-upload'),

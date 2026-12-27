@@ -225,8 +225,8 @@ class TradeExecutor:
                     ProtoOATradeSide.BUY if side == "BUY" else ProtoOATradeSide.SELL
                 ),
                 volume=volume,
-                label="microlink-auto-fx",
-                comment="Market order via microlink_fx TradeExecutor",
+                label="fluxq-auto-fx",
+                comment="Market order via fluxq_fx TradeExecutor",
             )
             send_deferred = session.client.send(order)
             send_deferred.addErrback(

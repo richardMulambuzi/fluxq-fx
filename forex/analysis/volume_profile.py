@@ -1,4 +1,4 @@
-"""Core Volume Profile engine for microlink_fx.
+"""Core Volume Profile engine for fluxq_fx.
 
 Zero-dependency (stdlib + sibling volume_config). Implements improve.md
 §1, §2, §3, §5, §7, §8, §10, §11, §12: binning, developing profiles, POC,

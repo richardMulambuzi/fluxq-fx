@@ -175,7 +175,7 @@ class NestedBlockTests(SimpleTestCase):
         tags = _signal(source_strategies=["malysian", "fvg"]).to_dict_v1()["source"]["tags"]
         self.assertEqual(tags.count("malysian"), 1)
         self.assertNotIn("", tags)
-        self.assertEqual(_signal().to_dict_v1()["source"]["platform"], "microlink_fx")
+        self.assertEqual(_signal().to_dict_v1()["source"]["platform"], "fluxq_fx")
 
 
 # ── 3. strength enum ────────────────────────────────────────────────────────

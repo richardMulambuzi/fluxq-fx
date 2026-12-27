@@ -1,6 +1,41 @@
 {% extends "base.html" %}
-{% block page_title %}Markets - MicroLink FX{% endblock %}
+{% block page_title %}Markets - FluxQ FX{% endblock %}
 {% block page_sub %}market data{% endblock %}
+{% block hero %}
+<section class="page-hero-shell hero-split">
+  <div class="page-hero-inner">
+    <p class="eyebrow hero-reveal">EXPLORE</p>
+    <h1 class="hero-title hero-reveal">The Market Studio</h1>
+    <p class="hero-lead hero-reveal">Live prices, depth, and market structure across the symbols you trade — delivered with clarity and precision.</p>
+  </div>
+  <div class="hero-split-grid">
+    <div class="hero-split-copy hero-reveal">
+      <span class="kicker">BUILT FOR</span>
+      <h3>Every tick, in focus.</h3>
+      <p>FluxQ Markets brings raw price movement into a clean, readable view. Track live ticks, monitor spreads, and understand structure without noise — so decisions are based on what the market is actually doing.</p>
+      <div class="values">
+        <div><h4>Precision</h4><p>Tick-level pricing and spread data you can trust.</p></div>
+        <div><h4>Clarity</h4><p>Market structure presented without clutter or guesswork.</p></div>
+        <div><h4>Speed</h4><p>Live updates that keep pace with the market.</p></div>
+        <div><h4>Context</h4><p>Symbols, sessions, and movement in one place.</p></div>
+      </div>
+    </div>
+    <div class="hero-visual hero-reveal">
+      <div class="visual-label"><span>Live snapshot</span><span>FX / CFDs</span></div>
+      <div class="visual-frame">
+        <div class="visual-grid"></div>
+        <div class="visual-rows">
+          <div class="visual-row"><span>EURUSD</span><span class="v">1.0842</span></div>
+          <div class="visual-row"><span>XAUUSD</span><span class="v">2348.10</span></div>
+          <div class="visual-row"><span>NAS100</span><span class="v">18342.5</span></div>
+          <div class="visual-row"><span>GBPUSD</span><span class="v">1.2735</span></div>
+        </div>
+        <div class="visual-bars" aria-hidden="true"><i style="height:35%"></i><i style="height:55%"></i><i style="height:42%"></i><i style="height:78%"></i><i style="height:60%"></i><i style="height:88%"></i><i style="height:52%"></i><i style="height:70%"></i></div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
 
 {% block body %}
   <section class="banner" id="banner">
@@ -12,56 +47,86 @@
     <div class="bar" id="tick-bar"><i></i></div>
   </section>
 
-  <section class="panel">
-    <h2>Candle close <span class="muted">UTC-aligned boundaries, CAT clock</span></h2>
+  <section class="panel reveal">
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">Timing</span>
+        <h2>Candle close <span class="muted">UTC-aligned boundaries, CAT clock</span></h2>
+      </div>
+    </div>
     <div class="candles" id="candles"></div>
   </section>
 
-  <section class="panel">
-    <h2>Live prices <span class="muted">newest tick per symbol, from the durable store</span></h2>
-    <table>
-      <thead><tr><th>Symbol</th><th class="n">Bid</th><th class="n">Ask</th><th class="n">Spread</th><th class="n">Age</th></tr></thead>
-      <tbody id="prices"></tbody>
-    </table>
-  </section>
-
-  <section class="panel">
-    <h2>OHLC candles <span class="muted">api/market/candles</span></h2>
-    <p class="sub">These candles are aggregated by ClickHouse, which is switched off on this deployment, so the table stays empty until ClickHouse is enabled. The request itself is wired and will fill the moment the store answers.</p>
-    <div class="hd-right">
-      <select id="ohlc-symbol">
-        <option>EURUSD</option>
-        <option>GBPUSD</option>
-        <option>XAUUSD</option>
-        <option>USDJPY</option>
-        <option>NAS100</option>
-        <option>US500</option>
-        <option>US30</option>
-        <option>WTOIL-PERP</option>
-      </select>
-      <select id="ohlc-timeframe">
-        <option>1m</option>
-        <option>5m</option>
-        <option selected>15m</option>
-        <option>1h</option>
-        <option>4h</option>
-      </select>
-      <input id="ohlc-limit" type="number" min="1" max="1000" value="200" style="width:96px">
-      <button type="button" class="icon-btn" id="ohlc-btn">Load</button>
+  <section class="panel reveal">
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">Live prices</span>
+        <h2>Market watch <span class="muted">newest tick per symbol</span></h2>
+      </div>
     </div>
-    <table>
-      <thead><tr><th class="n">Time</th><th class="n">Open</th><th class="n">High</th><th class="n">Low</th><th class="n">Close</th></tr></thead>
-      <tbody id="ohlc"></tbody>
-    </table>
-    <p class="foot n" id="ohlc-meta">no request sent yet</p>
+    <div class="card-surface" style="padding:0;overflow:hidden;">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Symbol</th><th class="n">Bid</th><th class="n">Ask</th><th class="n">Spread</th><th class="n">Age</th></tr></thead>
+          <tbody id="prices"><tr><td colspan="5" class="empty-row">Waiting for live prices...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
-  <section class="panel">
-    <h2>Trading symbols <span class="muted">api/symbols</span></h2>
-    <table>
-      <thead><tr><th>Symbol</th><th>Spread class</th><th class="n">Spread</th><th class="n">Volatility</th><th>Best time</th></tr></thead>
-      <tbody id="assets"></tbody>
-    </table>
+  <section class="panel reveal">
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">Price history</span>
+        <h2>OHLC candles <span class="muted">aggregated market data</span></h2>
+        <p class="sub" style="max-width:720px;margin-top:10px;">Aggregated by ClickHouse when enabled. Query the store by symbol and timeframe.</p>
+      </div>
+    </div>
+    <div class="market-tools">
+      <label class="tool-field"><span>Symbol</span>
+        <select id="ohlc-symbol" class="select-premium">
+          <option>EURUSD</option><option>GBPUSD</option><option>XAUUSD</option><option>USDJPY</option>
+          <option>NAS100</option><option>US500</option><option>US30</option><option>WTOIL-PERP</option>
+        </select>
+      </label>
+      <label class="tool-field"><span>Timeframe</span>
+        <select id="ohlc-timeframe" class="select-premium">
+          <option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option>
+        </select>
+      </label>
+      <label class="tool-field"><span>Limit</span>
+        <input id="ohlc-limit" type="number" min="1" max="1000" value="200" class="select-premium" style="width:110px">
+      </label>
+      <button type="button" class="hero-pill" id="ohlc-btn" style="padding:12px 22px;cursor:pointer;">Load candles</button>
+      <span class="muted" id="ohlc-meta" style="margin-left:auto;font-size:12px;">no request sent yet</span>
+    </div>
+    <div class="card-surface" style="padding:0;overflow:hidden;">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th class="n">Time</th><th class="n">Open</th><th class="n">High</th><th class="n">Low</th><th class="n">Close</th></tr></thead>
+          <tbody id="ohlc"><tr><td colspan="5" class="empty-row">Select a symbol and load candles.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel reveal">
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">Instruments</span>
+        <h2>Trading symbols <span class="muted">available markets</span></h2>
+        <p class="sub" style="max-width:720px;margin-top:10px;">Symbols available for tracking, with spread class, volatility, and best trading window.</p>
+      </div>
+    </div>
+    <div class="symbol-cards" id="asset-cards"></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;margin-top:16px;">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Symbol</th><th>Spread class</th><th class="n">Spread</th><th class="n">Volatility</th><th>Best time</th></tr></thead>
+          <tbody id="assets"><tr><td colspan="5" class="empty-row">No symbols loaded yet.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 {% endblock %}
 
@@ -91,6 +156,19 @@ function loadOhlc() {
 
 var ohlcBtn = document.getElementById("ohlc-btn");
 if (ohlcBtn) ohlcBtn.addEventListener("click", loadOhlc);
+var assetCards = document.getElementById("asset-cards");
+if (assetCards) assetCards.addEventListener("click", function (e) {
+  var card = e.target.closest(".symbol-card");
+  if (!card) return;
+  var sym = card.getAttribute("data-symbol");
+  var sel = document.getElementById("ohlc-symbol");
+  if (sel && sym) {
+    for (var i=0;i<sel.options.length;i++) { if (sel.options[i].value === sym) { sel.selectedIndex = i; break; } }
+    if (sel.value !== sym) { var o=document.createElement('option'); o.value=sym; o.textContent=sym; sel.appendChild(o); sel.value=sym; }
+    loadOhlc();
+    document.getElementById("ohlc-symbol").scrollIntoView({behavior:"smooth", block:"center"});
+  }
+});
 
 function refresh() {
   get(LIVE).then(paintTicks).catch(onErr("feed-state", "ERROR"));
@@ -98,6 +176,6 @@ function refresh() {
 }
 
 refresh();
-microlinkSubscribe(refresh);         // push from Pusher
+fluxqSubscribe(refresh);         // push from Pusher
 setInterval(refresh, 60000);    // fallback if the socket drops
 {% endblock %}

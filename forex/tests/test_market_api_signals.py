@@ -288,12 +288,12 @@ class SignalsSNRTestCase(SimpleTestCase):
         self.assertEqual(sig_data["status"], "PENDING")
 
         # Source
-        self.assertEqual(sig_data["source"]["platform"], "microlink_fx")
+        self.assertEqual(sig_data["source"]["platform"], "fluxq_fx")
         self.assertEqual(sig_data["source"]["signalType"], "price_breakout")
         self.assertIn("snr", sig_data["source"]["tags"])
 
         # Target
-        self.assertEqual(sig_data["target"]["platform"], "microlink_fx")
+        self.assertEqual(sig_data["target"]["platform"], "fluxq_fx")
         self.assertEqual(sig_data["target"]["account"], "default")
         self.assertEqual(sig_data["target"]["clientOrderId"], sig_data["id"])
 

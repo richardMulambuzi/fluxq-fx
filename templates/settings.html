@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block page_title %}Settings - FluxQ FX{% endblock %}
+{% block page_sub %}settings{% endblock %}
+{% block hero_variant %}hero-minimal{% endblock %}
+{% block hero_eyebrow %}WORKSPACE{% endblock %}
+{% block hero_title %}Settings, <span class="accent-word">your way.</span>{% endblock %}
+{% block hero_lead %}Manage alerts, your profile, and configuration in one calm place.{% endblock %}
+{% block hero_meta %}<span class="hero-pill">Alerts</span><span class="hero-pill ghost">Profile &amp; config</span>{% endblock %}
+{% block hero_note %}FluxQ FX · Console settings{% endblock %}
+
+{% block body %}
+  <section class="panel reveal">
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">Settings</span>
+        <h2>Console settings</h2>
+        <p class="sub" style="margin-top:8px;">Alerts, profile, and configuration for this console.</p>
+      </div>
+    </div>
+    <div class="btn-group" id="settings-tabs" style="margin-bottom:18px;">
+      <button type="button" class="icon-btn on" data-tab="alerts" style="width:auto;padding:0 16px;">Alerts</button>
+      <button type="button" class="icon-btn" data-tab="profile" style="width:auto;padding:0 16px;">Profile</button>
+      <button type="button" class="icon-btn" data-tab="config" style="width:auto;padding:0 16px;">Configuration</button>
+    </div>
+
+    <div id="tab-alerts" class="settings-tab">
+      <div class="card-surface">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">Alerts</span>
+            <h2 style="font-size:22px;">Signal emails</h2>
+            <p class="sub" style="margin-top:8px;">Get each new signal by mail. One mail per symbol, state and day.</p>
+          </div>
+        </div>
+        <div style="display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+          <div>
+            <p style="margin:0 0 6px;font-weight:700;" id="email-address">{{ request.user.email|default:"Console notification address" }}</p>
+            <p class="muted" id="email-status" style="margin:0;">Loading email status…</p>
+          </div>
+          <button type="button" class="btn btn-primary email-toggle-btn" id="email-btn" disabled>…</button>
+        </div>
+        <p class="muted" style="margin-top:14px;font-size:12px;">The alert address is configured by <code>SIGNAL_EMAIL_TO</code>. This toggle controls subscription for that address.</p>
+      </div>
+    </div>
+
+    <div id="tab-profile" class="settings-tab" style="display:none;">
+      <div class="card-surface">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">Profile</span>
+            <h2 style="font-size:22px;">User profile</h2>
+            <p class="sub" style="margin-top:8px;">Your console identity for this workspace.</p>
+          </div>
+        </div>
+        <div class="feature-list" style="margin-top:0;">
+          <div class="feature-item"><div class="name">Username</div><div class="desc" id="profile-username">{{ request.user.username|default:"console" }}</div></div>
+          <div class="feature-item"><div class="name">Email</div><div class="desc" id="profile-email">{{ request.user.email|default:"Not set" }}</div></div>
+          <div class="feature-item"><div class="name">Role</div><div class="desc">Console operator</div></div>
+          <div class="feature-item"><div class="name">Session</div><div class="desc">Authenticated</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-config" class="settings-tab" style="display:none;">
+      <div class="card-surface">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">Configuration</span>
+            <h2 style="font-size:22px;">Runtime configuration</h2>
+            <p class="sub" style="margin-top:8px;">Key runtime values visible to the console. Secrets are never shown.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Setting</th><th>Value</th></tr></thead>
+            <tbody id="config-rows">
+              <tr><td>Console</td><td>FluxQ FX</td></tr>
+              <tr><td>Transport</td><td>Pusher</td></tr>
+              <tr><td>Theme</td><td id="cfg-theme">-</td></tr>
+              <tr><td>Signal emails</td><td id="cfg-email">Loading…</td></tr>
+              <tr><td>API health</td><td id="cfg-health">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+{% endblock %}
+
+{% block page_js %}
+var EMAIL = {enabled:false, address:"", subscribed:false};
+function paintEmail() {
+  var btn = document.getElementById("email-btn");
+  var status = document.getElementById("email-status");
+  var addr = document.getElementById("email-address");
+  var cfg = document.getElementById("cfg-email");
+  if (addr && EMAIL.address) addr.textContent = EMAIL.address;
+  if (!EMAIL.enabled) {
+    if (btn) { btn.disabled = true; btn.textContent = "Unavailable"; btn.className = "btn btn-ghost email-toggle-btn"; }
+    if (status) status.textContent = EMAIL.reason || "Signal emails are not configured.";
+    if (cfg) cfg.textContent = "Not configured";
+    return;
+  }
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = EMAIL.subscribed ? "Turn off" : "Turn on";
+    btn.className = "btn email-toggle-btn " + (EMAIL.subscribed ? "btn-primary" : "btn-outline");
+  }
+  if (status) status.textContent = EMAIL.subscribed ? "Signal emails are on for " + (EMAIL.address || "this address") + "." : "Signal emails are off.";
+  if (cfg) cfg.textContent = EMAIL.subscribed ? "On (" + (EMAIL.address || "") + ")" : "Off";
+}
+function loadEmail() {
+  return get(LIVE).then(function (d) {
+    EMAIL = d.email || {enabled:false, reason:"No email status"};
+    paintEmail();
+  }).catch(function (e) {
+    EMAIL = {enabled:false, reason: e.message || "Failed to load email status"};
+    paintEmail();
+  });
+}
+
+var tabs = document.querySelectorAll('[data-tab]');
+tabs.forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    tabs.forEach(function (b) { b.classList.toggle('on', b === btn); });
+    document.querySelectorAll('.settings-tab').forEach(function (el) { el.style.display = 'none'; });
+    var tab = document.getElementById('tab-' + btn.getAttribute('data-tab'));
+    if (tab) tab.style.display = '';
+  });
+});
+
+var emailBtn = document.getElementById("email-btn");
+if (emailBtn) {
+  emailBtn.addEventListener("click", function () {
+    emailBtn.disabled = true;
+    fetch("/dashboard/email/", {method:"POST", headers: {"Content-Type":"application/x-www-form-urlencoded"}, body:"enabled=" + encodeURIComponent(EMAIL.subscribed ? "0" : "1")})
+      .then(function (r) { return r.json().catch(function(){ return {}; }).then(function(d){ return {ok:r.ok, d:d}; }); })
+      .then(function (res) {
+        if (!res.ok || res.d.success === false) {
+          EMAIL.reason = res.d.message || "Email toggle unavailable";
+          EMAIL.enabled = false;
+          paintEmail();
+          return;
+        }
+        EMAIL.subscribed = !!res.d.subscribed;
+        EMAIL.enabled = true;
+        paintEmail();
+      }).catch(function (e) { EMAIL.enabled=false; EMAIL.reason=e.message||"Email toggle unavailable"; paintEmail(); });
+  });
+}
+
+get(REL + "health/").then(function(h){
+  var el=document.getElementById("cfg-health");
+  if(el) el.textContent = (h && h.status) ? h.status : "unknown";
+}).catch(function(){ var el=document.getElementById("cfg-health"); if(el) el.textContent="unavailable"; });
+var themeEl=document.getElementById("cfg-theme");
+if(themeEl) themeEl.textContent = (document.documentElement.dataset.theme || "dark");
+
+loadEmail();
+{% endblock %}

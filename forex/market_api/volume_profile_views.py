@@ -1,5 +1,5 @@
 """
-Volume Profile API endpoints for the microlink_fx forex dashboard.
+Volume Profile API endpoints for the fluxq_fx forex dashboard.
 
 Five read-only GET endpoints, all best-effort (never raise; return the
 contract's empty shape on failure so the UI renders an empty state). They read

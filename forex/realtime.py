@@ -226,7 +226,7 @@ def _send_event(channel: str, event: str, payload: dict[str, Any]) -> bool:
 
 def broadcast_tick(symbol: str, payload: dict[str, Any]) -> bool:
     """
-    Throttled broadcast of a market tick on the ``microlink-market`` channel.
+    Throttled broadcast of a market tick on the ``fluxq-market`` channel.
 
     Limits broadcasts to at most one per second per symbol to avoid flooding
     Pusher from a high-frequency tick ingest stream. Throttled ticks are
@@ -250,7 +250,7 @@ def broadcast_tick(symbol: str, payload: dict[str, Any]) -> bool:
     if last is not None and (now - last) < _TICK_THROTTLE_SECONDS:
         return True  # throttled - not an error
     _tick_last_sent[symbol] = now
-    return broadcast_event("microlink-market", "tick", payload)
+    return broadcast_event("fluxq-market", "tick", payload)
 
 
 def json_dumps(value: Any) -> str:

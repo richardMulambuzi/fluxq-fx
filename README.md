@@ -1,6 +1,6 @@
-# MicroLink FX — Backend
+# FluxQ FX — Backend
 
-The trading backend of **MicroLink FX (MicroLink FX)**: a Django service that ingests live market data, analyses multi-timeframe price structure, produces trade signals, applies risk and quality gates, and executes orders through a broker.
+The trading backend of **FluxQ FX (FluxQ FX)**: a Django service that ingests live market data, analyses multi-timeframe price structure, produces trade signals, applies risk and quality gates, and executes orders through a broker.
 
 - Django 5.2 + Django REST Framework + drf-yasg
 - ClickHouse for ticks, candles, signals and trade history

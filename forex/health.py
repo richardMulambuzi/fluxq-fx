@@ -1,4 +1,4 @@
-"""Open health-check endpoint for the microlink_fx forex system.
+"""Open health-check endpoint for the fluxq_fx forex system.
 
 Pings ClickHouse on request and reports the global METRICS snapshot. No auth
 (JWT) required so orchestrators / load balancers can probe it freely. The

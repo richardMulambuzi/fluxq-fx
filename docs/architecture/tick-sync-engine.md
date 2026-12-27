@@ -6,7 +6,7 @@
 | **Owner** | CTO / Principal Software Architect |
 | **Decision record** | ADR `dec-20260819-fc8319` — "Broker-independent, timestamp-driven rolling tick synchronization engine" (user-approved) |
 | **Date** | 2026-08-19 |
-| **Applies to** | `microlink_fx` (Django 5.2 + DRF, Python 3.12) |
+| **Applies to** | `fluxq_fx` (Django 5.2 + DRF, Python 3.12) |
 | **Consumers** | `backend-dev`, `database-engineer`, `async-engineer`, `qa-engineer`, `api-architect`, `tech-lead` |
 
 > **ADR note**: the decision record `dec-20260819-fc8319` was approved in the

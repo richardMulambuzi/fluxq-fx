@@ -1,15 +1,29 @@
 {% extends "base.html" %}
-{% block page_title %}Retention - MicroLink FX{% endblock %}
+{% block page_title %}Retention - FluxQ FX{% endblock %}
 {% block page_sub %}data retention management{% endblock %}
+{% block hero %}
+<section class="page-hero-shell hero-compact" style="padding-bottom:40px;">
+  <div class="page-hero-inner">
+    <p class="eyebrow hero-reveal">DATA RETENTION</p>
+    <h1 class="hero-title hero-reveal">Data, under <span class="accent-word">control.</span></h1>
+    <p class="hero-lead hero-reveal">Manage retention windows, partitions, and storage with confidence — nothing kept longer than it should be.</p>
+    <div class="hero-ribbon hero-reveal" style="margin-top:28px;">
+      <div class="ribbon-item"><span class="ribbon-label">Policy</span><div class="ribbon-value" style="font-size:22px;">Windowed</div></div>
+      <div class="ribbon-item"><span class="ribbon-label">Storage</span><div class="ribbon-value" style="font-size:22px;">Partitioned</div></div>
+      <div class="ribbon-item"><span class="ribbon-label">Audit</span><div class="ribbon-value" style="font-size:22px;">Tracked</div></div>
+    </div>
+  </div>
+</section>
+
+{% endblock %}
 
 {% block body %}
-  <section class="panel">
-    <h2>Retention configuration</h2>
-    <p class="sub">Retention windows are stored in ClickHouse <code>retention_config</code> and enforced by the retention worker.</p>
-    <table>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Configuration</span><h2>Retention configuration</h2><p class="sub" style="margin-top:8px;">Retention windows are stored in ClickHouse <code>retention_config</code> and enforced by the retention worker.</p></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
       <thead><tr><th>Table</th><th>Retention (days)</th><th>Partitions</th><th>Disk</th><th></th></tr></thead>
-      <tbody id="retention-tables"></tbody>
-    </table>
+      <tbody id="retention-tables"><tr><td colspan="5" class="empty-row">No retention data loaded.</td></tr></tbody>
+    </table></div></div>
   </section>
   <section class="panel">
     <h2>Worker health</h2>

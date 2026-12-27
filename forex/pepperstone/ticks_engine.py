@@ -670,7 +670,7 @@ class TicksEngine:
             "survive the close. Get a pending order ready; the confirmed card "
             "follows when that bar closes.\n"
         )
-        subject = f"microlink pre-alert {rung}: {symbol} {draft.direction} (T-{lead_min}m)"
+        subject = f"fluxq pre-alert {rung}: {symbol} {draft.direction} (T-{lead_min}m)"
         for address in getattr(settings, "SIGNAL_EMAIL_TO", None) or []:
             try:
                 result = send_email(address, subject, body)
@@ -868,7 +868,7 @@ class TicksEngine:
                 try:
                     from forex.realtime import broadcast_event
                     broadcast_event(
-                        "microlink-market", "signal", sig.to_dict()
+                        "fluxq-market", "signal", sig.to_dict()
                     )
                 except Exception as exc:
                     logger.debug("Signal broadcast failed: %s", exc)
@@ -897,7 +897,7 @@ class TicksEngine:
                         if current_count > last_count:
                             # New events available - broadcast the latest
                             for evt in events:
-                                broadcast_event("microlink-market", "structure", evt)
+                                broadcast_event("fluxq-market", "structure", evt)
                             self._structure_broadcast_count[tf_key] = current_count
                 # Liquidity events (per timeframe)
                 for tf_key, tf_eng in self._liquidity_engines.items():
@@ -907,7 +907,7 @@ class TicksEngine:
                         current_count = len(tf_eng.get_events())
                         if current_count > last_count:
                             for evt in events:
-                                broadcast_event("microlink-market", "liquidity", evt)
+                                broadcast_event("fluxq-market", "liquidity", evt)
                             self._liquidity_broadcast_count[tf_key] = current_count
                 # Order block events (per timeframe)
                 for tf_key, tf_eng in self._ob_engines.items():
@@ -917,7 +917,7 @@ class TicksEngine:
                         current_count = len(tf_eng.get_events())
                         if current_count > last_count:
                             for evt in events:
-                                broadcast_event("microlink-market", "order_block", evt)
+                                broadcast_event("fluxq-market", "order_block", evt)
                             self._ob_broadcast_count[tf_key] = current_count
                 # FVG events (per timeframe)
                 for tf_key, tf_eng in self._fvg_engines.items():
@@ -927,7 +927,7 @@ class TicksEngine:
                         current_count = len(tf_eng.get_events())
                         if current_count > last_count:
                             for evt in events:
-                                broadcast_event("microlink-market", "fvg", evt)
+                                broadcast_event("fluxq-market", "fvg", evt)
                             self._fvg_broadcast_count[tf_key] = current_count
             except Exception as exc:
                 logger.debug("Intelligence broadcast failed: %s", exc)
@@ -937,7 +937,7 @@ class TicksEngine:
                 from forex.realtime import broadcast_event
                 analysis_evt = self._build_analysis_event(symbol)
                 if analysis_evt:
-                    broadcast_event("microlink-market", "analysis", analysis_evt)
+                    broadcast_event("fluxq-market", "analysis", analysis_evt)
             except Exception as exc:
                 logger.debug("Analysis broadcast failed: %s", exc)
 
@@ -949,7 +949,7 @@ class TicksEngine:
                     from forex.realtime import broadcast_event
                     provider_evt = self._build_provider_status_event()
                     if provider_evt:
-                        broadcast_event("microlink-market", "provider_status", provider_evt)
+                        broadcast_event("fluxq-market", "provider_status", provider_evt)
                 except Exception as exc:
                     logger.debug("Provider status broadcast failed: %s", exc)
 
@@ -960,7 +960,7 @@ class TicksEngine:
                     from forex.realtime import broadcast_event
                     mtf_evt = self._build_mtf_status_event(symbol)
                     if mtf_evt:
-                        broadcast_event("microlink-market", "mtf_status", mtf_evt)
+                        broadcast_event("fluxq-market", "mtf_status", mtf_evt)
                 except Exception as exc:
                     logger.debug("MTF status broadcast failed: %s", exc)
 
@@ -983,7 +983,7 @@ class TicksEngine:
                         payload["entropy"] = round(calculate_entropy(vp.bins), 4)
                         payload["reliability"] = round(calculate_reliability(vp), 3)
                         payload["value_migration"] = self._volume_profile.get_value_migration(symbol)
-                        broadcast_event("microlink-market", "volume_profile", payload)
+                        broadcast_event("fluxq-market", "volume_profile", payload)
                 except Exception as exc:
                     logger.debug("Volume profile broadcast failed: %s", exc)
 
@@ -1057,10 +1057,10 @@ class TicksEngine:
             logger.debug("FVG CH persist failed for %s: %s", symbol, exc)
 
     def _strategy_allowlist(self) -> tuple[str, ...]:
-        """ict_* combos stay unselectable until MICROLINK_ICT_STRATEGIES whitelists them."""
+        """ict_* combos stay unselectable until FLUXQ_ICT_STRATEGIES whitelists them."""
         ict = tuple(
             s.strip()
-            for s in os.environ.get("MICROLINK_ICT_STRATEGIES", "").split(",")
+            for s in os.environ.get("FLUXQ_ICT_STRATEGIES", "").split(",")
             if s.strip()
         )
         return ("Moving_averages", "malysian", "both") + ict
@@ -1076,7 +1076,7 @@ class TicksEngine:
 
         The frontend saves strategy per-email (bot_settings/views.py writes to
         userdetails.email / userdetails.strategy). Read the strategy for the
-        active user (MICROLINK_ACTIVE_EMAIL) instead of the most-recently-created
+        active user (FLUXQ_ACTIVE_EMAIL) instead of the most-recently-created
         row across ALL users. Falls back to the latest row if no email is
         configured or the lookup yields nothing.
         """
@@ -1085,7 +1085,7 @@ class TicksEngine:
             if client is None:
                 from forex.clickhouse.connection import get_clickhouse_client
                 client = get_clickhouse_client()
-            active_email = os.environ.get("MICROLINK_ACTIVE_EMAIL")
+            active_email = os.environ.get("FLUXQ_ACTIVE_EMAIL")
             if active_email:
                 result = client.query(
                     "SELECT strategy FROM userdetails WHERE email = %(email)s "
@@ -1160,7 +1160,7 @@ class TicksEngine:
             # Get full catalogue from broker (cached in-memory).
             catalogue = self._get_broker_catalogue()
             broadcast_event(
-                "microlink-market", "symbols_catalogue",
+                "fluxq-market", "symbols_catalogue",
                 {"symbols": catalogue, "count": len(catalogue)}
             )
         except Exception as exc:
@@ -1608,7 +1608,7 @@ class TicksEngine:
                 for candle in closed_candles:
                     try:
                         _broadcast_event(
-                            "microlink-market",
+                            "fluxq-market",
                             "candle",
                             {
                                 "symbol": candle["symbol"],
@@ -1787,7 +1787,7 @@ class TicksEngine:
     def _broadcast_loop(self) -> None:
         """
         Consume repaired ticks and publish them to Pusher (channel
-        ``microlink-market``, event ``tick``) for live UI price display.
+        ``fluxq-market``, event ``tick``) for live UI price display.
 
         Per-symbol throttle: at most ~4 events/sec; excess ticks are dropped
         (the UI also receives OHLC updates via existing polling). Broadcasting
@@ -1816,7 +1816,7 @@ class TicksEngine:
             last_sent[symbol] = now
             try:
                 broadcast_event(
-                    "microlink-market",
+                    "fluxq-market",
                     "tick",
                     {
                         "symbol": symbol,

@@ -12,7 +12,7 @@ import os
 import time
 from pathlib import Path
 
-LIKELY_PATH = os.environ.get("MICROLINK_LIKELY_FILE", "/app/market/likely.json")
+LIKELY_PATH = os.environ.get("FLUXQ_LIKELY_FILE", "/app/market/likely.json")
 
 # A pre-alert is meaningful for one 15M bar plus its lead time.
 MAX_AGE_SECONDS = 25 * 60

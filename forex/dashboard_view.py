@@ -1,4 +1,4 @@
-"""Server-rendered console pages for the microlink FX API."""
+"""Server-rendered console pages for the fluxq FX API."""
 from __future__ import annotations
 
 import hmac
@@ -14,7 +14,7 @@ from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-SESSION_KEY = "microlink_dashboard_ok"
+SESSION_KEY = "fluxq_dashboard_ok"
 AUTH_BACKEND = "django.contrib.auth.backends.ModelBackend"
 CONSOLE_USER = "console"
 
@@ -23,13 +23,15 @@ NAV = [
     ("markets", "Markets", "console-markets"),
     ("signals", "Signals", "console-signals"),
     ("strategies", "Strategies", "console-strategies"),
+    ("journal", "Journal", "console-journal"),
     ("system", "System", "console-system"),
     ("retention", "Retention", "retention-overview"),
+    ("settings", "Settings", "console-settings"),
 ]
 
 
 def _expected_password() -> str:
-    return os.environ.get("MICROLINK_DASHBOARD_PASSWORD", "")
+    return os.environ.get("FLUXQ_DASHBOARD_PASSWORD", "")
 
 
 def _tick_summary() -> dict:
@@ -71,7 +73,7 @@ def _pusher_config() -> dict:
     return {
         "key": os.environ.get("PUSHER_APP_KEY", ""),
         "cluster": os.environ.get("PUSHER_APP_CLUSTER", "ap2"),
-        "channel": "microlink-market",
+        "channel": "fluxq-market",
     }
 
 
@@ -172,7 +174,7 @@ def _grant(request: HttpRequest) -> None:
     """
     request.session[SESSION_KEY] = True
     user, created = get_user_model().objects.get_or_create(
-        username=os.environ.get("MICROLINK_DASHBOARD_USER", CONSOLE_USER)
+        username=os.environ.get("FLUXQ_DASHBOARD_USER", CONSOLE_USER)
     )
     if created:
         user.set_unusable_password()
@@ -230,6 +232,16 @@ def console_system(request: HttpRequest) -> HttpResponse:
 
 
 @require_http_methods(["GET", "POST"])
+def console_journal(request: HttpRequest) -> HttpResponse:
+    return _page(request, "journal.html", "journal")
+
+
+@require_http_methods(["GET", "POST"])
+def console_settings(request: HttpRequest) -> HttpResponse:
+    return _page(request, "settings.html", "settings")
+
+
+@require_http_methods(["GET", "POST"])
 def dashboard_logout(request: HttpRequest) -> HttpResponse:
     auth_logout(request)
     return render(
@@ -259,25 +271,29 @@ def dashboard_email_toggle(request: HttpRequest) -> JsonResponse:
     if not _is_authed(request):
         return JsonResponse({"error": "unauthorised"}, status=403)
 
-    from notifications.signal_mail import get_subscription, set_subscription
+    try:
+        from notifications.signal_mail import get_subscription, set_subscription
 
-    address = _notify_address()
-    if not address:
+        address = _notify_address()
+        if not address:
+            return JsonResponse(
+                {"success": False, "message": "SIGNAL_EMAIL_TO is not configured"},
+                status=400,
+            )
+        raw = request.POST.get("enabled")
+        if raw is None:
+            enabled = not get_subscription(address)
+        else:
+            enabled = raw.strip().lower() not in ("0", "false", "off", "no", "")
+        ok = set_subscription(address, enabled)
         return JsonResponse(
-            {"success": False, "message": "SIGNAL_EMAIL_TO is not configured"},
-            status=400,
+            {
+                "success": ok,
+                "subscribed": enabled if ok else get_subscription(address),
+                "address": address,
+                "message": "" if ok else "Could not update subscription",
+            },
+            status=200 if ok else 503,
         )
-    raw = request.POST.get("enabled")
-    if raw is None:
-        enabled = not get_subscription(address)
-    else:
-        enabled = raw.strip().lower() not in ("0", "false", "off", "no", "")
-    ok = set_subscription(address, enabled)
-    return JsonResponse(
-        {
-            "success": ok,
-            "subscribed": enabled if ok else get_subscription(address),
-            "address": address,
-        },
-        status=200 if ok else 500,
-    )
+    except Exception as exc:
+        return JsonResponse({"success": False, "message": str(exc)}, status=503)

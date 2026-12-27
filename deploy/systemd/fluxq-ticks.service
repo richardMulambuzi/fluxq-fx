@@ -1,0 +1,16 @@
+[Unit]
+Description=Stream live broker ticks into the fluxq tick store
+StartLimitIntervalSec=300
+StartLimitBurst=5
+After=fluxq-api.service
+Requires=fluxq-api.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/podman exec fluxq-api python -u manage.py ticks_engine
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

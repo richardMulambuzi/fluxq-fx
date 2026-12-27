@@ -9,7 +9,7 @@ Yahoo Finance tickers:
     GBPUSD → GBPUSD=X
     USDJPY → USDJPY=X
 
-Run from microlink_fx_api/:
+Run from fluxq_fx_api/:
     source venv/bin/activate
     pip install requests yfinance
     python measure_snr.py

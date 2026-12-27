@@ -46,14 +46,14 @@ class TickStore:
     def from_env(cls) -> Optional["TickStore"]:
         """Build from the environment, or None when the store is not configured.
 
-        MICROLINK_TICK_STORE      path to the SQLite file; unset disables the store
-        MICROLINK_TICK_MAX_ROWS   row cap, default 1_000_000 (about 80 MB)
+        FLUXQ_TICK_STORE      path to the SQLite file; unset disables the store
+        FLUXQ_TICK_MAX_ROWS   row cap, default 1_000_000 (about 80 MB)
         """
-        path = os.environ.get("MICROLINK_TICK_STORE", "").strip()
+        path = os.environ.get("FLUXQ_TICK_STORE", "").strip()
         if not path:
             return None
         try:
-            max_rows = int(os.environ.get("MICROLINK_TICK_MAX_ROWS", DEFAULT_MAX_ROWS))
+            max_rows = int(os.environ.get("FLUXQ_TICK_MAX_ROWS", DEFAULT_MAX_ROWS))
         except ValueError:
             max_rows = DEFAULT_MAX_ROWS
         return cls(path, max_rows)

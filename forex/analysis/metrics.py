@@ -1,4 +1,4 @@
-"""Centralized, thread-safe metrics collector for the microlink_fx forex system.
+"""Centralized, thread-safe metrics collector for the fluxq_fx forex system.
 
 Zero-dependency: stdlib only. Aggregates counters and latency histograms from
 all running engines and exposes a snapshot dict for the health endpoint.
@@ -14,7 +14,7 @@ from pathlib import Path
 # METRICS live in the process that owns the stream (the ticks engine), but the
 # counters are read by the web workers. The engine publishes its snapshot here
 # and the web processes read it, so /api/health/ stops reporting zeros.
-SNAPSHOT_PATH = os.environ.get("MICROLINK_METRICS_FILE", "/app/market/metrics.json")
+SNAPSHOT_PATH = os.environ.get("FLUXQ_METRICS_FILE", "/app/market/metrics.json")
 
 _LATENCY_WINDOW = 1000
 

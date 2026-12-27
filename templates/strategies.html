@@ -1,40 +1,80 @@
 {% extends "base.html" %}
-{% block page_title %}Strategies - MicroLink FX{% endblock %}
+{% block page_title %}Strategies - FluxQ FX{% endblock %}
 {% block page_sub %}strategy engine{% endblock %}
+{% block hero %}
+<section class="page-hero-shell hero-compact">
+  <div class="page-hero-bg" aria-hidden="true">
+    <div class="hero-orb hero-orb-a"></div>
+    <div class="hero-orb hero-orb-b"></div>
+    <div class="hero-grid"></div>
+  </div>
+  <div class="page-hero-inner">
+    <p class="eyebrow hero-reveal">STRATEGY ENGINE</p>
+    <h1 class="hero-title hero-reveal">Built to perform.</h1>
+    <p class="hero-lead hero-reveal">Monitor active strategies, performance, and the logic driving each decision.</p>
+  </div>
+  <div class="hero-ribbon hero-reveal">
+    <div class="r"><span>Mode</span><strong>Systematic</strong>Rule-driven execution</div>
+    <div class="r"><span>Focus</span><strong>Risk-first</strong>Protection before profit</div>
+    <div class="r"><span>Engine</span><strong>Live</strong>Signals to decisions</div>
+    <div class="r"><span>Review</span><strong>Measured</strong>Performance you can read</div>
+  </div>
+</section>
+{% endblock %}
 
 {% block body %}
-  <section class="banner" id="banner">
+  <section class="banner reveal" id="banner">
     <div class="cell"><span class="k">Strategies reporting</span><span class="big n" id="strategy-count">-</span></div>
     <div class="cell"><span class="k">Live signals</span><span class="big n" id="live-signals">-</span></div>
     <div class="cell"><span class="k">Up stream</span><span class="big n" id="up-stream">-</span></div>
   </section>
 
-  <section class="panel">
-    <h2>Strategy engine <span class="muted">click any card for the step-by-step logic</span></h2>
-    <p class="sub">One card per registered strategy. Live signal counts come from ClickHouse; the step timeline is the real engine logic.</p>
-    <div class="grid" id="strategy-grid">
-      <!-- cards injected by paintStrategies -->
+  <section class="panel reveal">
+    <div class="studio-split reverse">
+      <div class="studio-copy">
+        <div class="kicker-line"><span>Engine</span></div>
+        <h2 style="margin-bottom:10px;">Strategy engine</h2>
+        <p class="sub" style="max-width:520px;">Each strategy is a readable, step-by-step logic card. Click a card to see how it thinks — from market input to signal.</p>
+        <div class="feature-list">
+          <div class="feature-item"><div class="name">Transparent logic</div><div class="desc">No black box. Every step is visible.</div></div>
+          <div class="feature-item"><div class="name">Live performance</div><div class="desc">Signal counts and mix pulled from live history.</div></div>
+        </div>
+      </div>
+      <div class="studio-visual">
+        <div class="photo-frame">
+          <div class="frame-bg" style="background:radial-gradient(ellipse 60% 50% at 70% 30%, rgba(253,131,2,.30), transparent 60%), radial-gradient(ellipse 50% 60% at 25% 75%, rgba(120,255,180,.10), transparent 60%), linear-gradient(180deg,#141414,#050505);"></div>
+          <div class="frame-overlay"></div>
+          <div class="frame-metric"><span class="k">Engine</span><span class="v">Active</span></div>
+          <div class="frame-label">FluxQ / Strategy Engine</div>
+        </div>
+      </div>
+    </div>
+    <div class="section-rule" style="margin-top:24px;">
+      <p class="sub" style="margin-bottom:14px;">Click any card for the step-by-step logic. Live signal counts come from ClickHouse.</p>
+      <div class="grid" id="strategy-grid">
+        <div class="empty-state" style="padding:28px 8px;"><div class="empty-icon">◎</div><p class="empty-title">Loading strategies…</p><p class="empty-sub">Fetching live strategy performance.</p></div>
+      </div>
     </div>
   </section>
 
-  <section class="panel">
-    <h2>Signal mix <span class="muted">grouped from signal history</span></h2>
-    <div class="tablewrap">
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Distribution</span><h2>Signal mix <span class="muted">grouped from signal history</span></h2></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap">
       <table>
         <thead><tr><th>Strategy</th><th class="n">Signals</th><th class="n">Buys</th><th class="n">Sells</th><th class="n">Last seen</th></tr></thead>
-        <tbody id="signal-mix"></tbody>
+        <tbody id="signal-mix"><tr><td colspan="5" class="empty-row">No signal mix loaded.</td></tr></tbody>
       </table>
-    </div>
+    </div></div>
   </section>
 
-  <section class="panel">
-    <h2>Per-symbol trend <span class="muted">api/market/analyze</span></h2>
-    <div class="tablewrap">
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">Trend map</span><h2>Per-symbol trend <span class="muted">api/market/analyze</span></h2></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap">
       <table>
         <thead><tr><th>Symbol</th><th class="n">Close</th><th class="n">SMA 20</th><th class="n">SMA 50</th><th>Trend</th></tr></thead>
-        <tbody id="analyze"></tbody>
+        <tbody id="analyze"><tr><td colspan="5" class="empty-row">No trend data loaded.</td></tr></tbody>
       </table>
-    </div>
+    </div></div>
   </section>
 {% endblock %}
 
@@ -62,6 +102,11 @@ function paintStrategies(data) {
   }));
   if (sig === _STRAT_LAST_SIG) return;
   _STRAT_LAST_SIG = sig;
+
+  if (!items.length) {
+    grid.innerHTML = '<div class="empty-state" style="padding:28px 8px;"><div class="empty-icon">◎</div><p class="empty-title">No strategy signals yet</p><p class="empty-sub">Strategies will appear here once the engine produces live signals.</p></div>';
+    return;
+  }
 
   var cards = items.map(function (s, i) {
     var pct = Math.round((s.signals || 0) / peak * 100);
@@ -164,6 +209,6 @@ function refresh() {
 }
 
 refresh();
-microlinkSubscribe(refresh);
+fluxqSubscribe(refresh);
 setInterval(refresh, 30000);
 {% endblock %}

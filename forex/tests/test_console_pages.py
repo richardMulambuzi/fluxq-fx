@@ -17,8 +17,8 @@ PAGES = ["dashboard", "console-markets", "console-signals", "console-strategies"
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class ConsoleGateTests(TestCase):
     def setUp(self):
-        os.environ["MICROLINK_DASHBOARD_PASSWORD"] = PASSWORD
-        self.addCleanup(os.environ.pop, "MICROLINK_DASHBOARD_PASSWORD", None)
+        os.environ["FLUXQ_DASHBOARD_PASSWORD"] = PASSWORD
+        self.addCleanup(os.environ.pop, "FLUXQ_DASHBOARD_PASSWORD", None)
         self.client = Client()
 
     def test_every_page_refuses_anonymous_and_renders_the_form(self):
@@ -45,7 +45,7 @@ class ConsoleGateTests(TestCase):
         resp = self.client.post(reverse("dashboard"), {"password": PASSWORD})
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Console sections")
-        self.assertTrue(self.client.session.get("microlink_dashboard_ok"))
+        self.assertTrue(self.client.session.get("fluxq_dashboard_ok"))
         self.assertIn("_auth_user_id", self.client.session)
 
     def test_signed_in_session_reaches_a_jwt_gated_api(self):
@@ -65,7 +65,7 @@ class ConsoleGateTests(TestCase):
         self.assertEqual(self.client.get(reverse("dashboard-live")).status_code, 403)
 
     def test_without_a_configured_password_access_is_refused(self):
-        os.environ.pop("MICROLINK_DASHBOARD_PASSWORD", None)
+        os.environ.pop("FLUXQ_DASHBOARD_PASSWORD", None)
         resp = self.client.get(reverse("dashboard"))
         self.assertContains(resp, "access is refused")
 

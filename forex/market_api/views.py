@@ -372,12 +372,12 @@ def _signal_dict_to_v1(sig: dict) -> dict:
         "createdAt": created_z,
         "status": status,
         "source": {
-            "platform": "microlink_fx",
+            "platform": "fluxq_fx",
             "signalType": signal_type,
             "tags": tags,
         },
         "target": {
-            "platform": "microlink_fx",
+            "platform": "fluxq_fx",
             "account": "default",
             "clientOrderId": sig["signal_id"],
         },
@@ -630,15 +630,15 @@ def realtime_test(request):
     GET /api/realtime/test/
 
     Debug endpoint: broadcasts a ``ping`` event with ``{"message": "test"}`` on
-    the ``microlink-market`` channel and reports whether Pusher accepted it. Used to
+    the ``fluxq-market`` channel and reports whether Pusher accepted it. Used to
     prove the Pusher credentials + auth signature are wired correctly. Returns
     ``{"sent": true|false}`` (never raises on broadcast failure).
     """
-    sent = broadcast_event("microlink-market", "ping", {"message": "test"})
+    sent = broadcast_event("fluxq-market", "ping", {"message": "test"})
     return Response(
         {
             "sent": sent,
-            "hint": "subscribe to channel 'microlink-market', events 'tick'",
+            "hint": "subscribe to channel 'fluxq-market', events 'tick'",
         },
         status=200,
     )

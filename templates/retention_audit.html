@@ -1,27 +1,30 @@
 {% extends "base.html" %}
-{% block page_title %}Retention audit - MicroLink FX{% endblock %}
+{% block page_title %}Retention audit - FluxQ FX{% endblock %}
 {% block page_sub %}audit log{% endblock %}
+{% block hero_variant %}hero-minimal{% endblock %}
+{% block hero_eyebrow %}DATA RETENTION{% endblock %}
+{% block hero_title %}Audit <span class="accent-word">trail.</span>{% endblock %}
+{% block hero_lead %}A clear record of retention actions and outcomes — what ran, when, and what changed.{% endblock %}
+{% block hero_meta %}<span class="hero-pill">Audit log</span><span class="hero-pill ghost">Retention actions</span>{% endblock %}
+{% block hero_note %}FluxQ FX · Retention audit{% endblock %}
 
 {% block body %}
-  <section class="panel">
-    <h2>Audit log</h2>
-    <table>
+  <section class="panel reveal">
+    <div class="section-head"><div><span class="section-kicker">History</span><h2>Audit log</h2><p class="sub" style="margin-top:8px;">Recent retention actions and outcomes — what ran, when, and what changed.</p></div></div>
+    <div class="card-surface" style="padding:0;overflow:hidden;"><div class="table-wrap"><table>
       <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Table</th><th>Partition</th><th>Status</th><th>Duration</th></tr></thead>
-      <tbody id="audit-rows"></tbody>
-    </table>
+      <tbody id="audit-rows"><tr><td colspan="7" class="empty-row">No audit events loaded.</td></tr></tbody>
+    </table></div></div>
   </section>
 {% endblock %}
 
 {% block page_js %}
-function loadAudit() {
-  get(REL + "retention/audit/?limit=50").then(function (d) {
-    var items = (d.data && d.data.items) || [];
-    rows("audit-rows", items, function (a) {
-      return td(when(a.event_time)) + td(a.actor) + td(a.action)
-        + td(a.table_name) + td(a.partition_id || "-") + td(a.status)
-        + td(a.duration_ms, "n");
-    }, 7);
-  }).catch(onErr("audit-rows", "ERROR"));
-}
-loadAudit();
+get(REL + "retention/audit/").then(function (d) {
+  var items = (d.data && d.data.events) || [];
+  rows("audit-rows", items, function (ev) {
+    return td(when(ev.created_at)) + td(esc(ev.actor || "-")) + td(esc(ev.action || "-"))
+      + td(esc(ev.table_name || "-")) + td(esc(ev.partition || "-")) + td(esc(ev.status || "-"))
+      + td(ev.duration_ms != null ? ev.duration_ms + "ms" : "-", "n");
+  }, 7, "No audit events yet.");
+}).catch(function () { rows("audit-rows", [], null, 7, "Audit unavailable."); });
 {% endblock %}

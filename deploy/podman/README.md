@@ -1,15 +1,15 @@
-# Podman Deployment for MicroLink FX API
+# Podman Deployment for FluxQ FX API
 
-This directory contains the files needed to deploy the MicroLink FX API on `server.indemw.tech` using Podman quadlets and the existing nginx gateway.
+This directory contains the files needed to deploy the FluxQ FX API on `server.indemw.tech` using Podman quadlets and the existing nginx gateway.
 
 ## Files
 
 | File | Target Path on Host | Purpose |
 |------|---------------------|---------|
-| `microlink-api.container` | `/etc/containers/systemd/microlink-api.container` | Systemd quadlet for the API container |
-| `microlink-api-migrate.service` | `/etc/systemd/system/microlink-api-migrate.service` | Systemd oneshot for migrate and collectstatic |
+| `fluxq-api.container` | `/etc/containers/systemd/fluxq-api.container` | Systemd quadlet for the API container |
+| `fluxq-api-migrate.service` | `/etc/systemd/system/fluxq-api-migrate.service` | Systemd oneshot for migrate and collectstatic |
 | `gateway-8004.conf.snippet` | Append inside `http { }` of `/opt/apps/gateway/nginx.conf` | Nginx server block for port 8004 |
-| `app.env.example` | `/opt/apps/microlink-api/app.env` (user creates) | Environment variable template |
+| `app.env.example` | `/opt/apps/fluxq-api/app.env` (user creates) | Environment variable template |
 
 ---
 
@@ -20,7 +20,7 @@ This directory contains the files needed to deploy the MicroLink FX API on `serv
 - Gateway container `lb` runs `nginx:alpine` on host network, config at `/opt/apps/gateway/nginx.conf`
 - Existing `upstream app_pool` already points at `127.0.0.1:9001` and `127.0.0.1:9002`
 - Ports 8004, 9001, 9002 confirmed free
-- API image `microlink-api:local` built and available locally
+- API image `fluxq-api:local` built and available locally
 - API container runs on **host network** (not `apps` bridge) for working DNS; binds `127.0.0.1:9001` directly
 - WSGI app `forex.wsgi:application`
 
@@ -31,14 +31,14 @@ This directory contains the files needed to deploy the MicroLink FX API on `serv
 ```bash
 # 1. Place the quadlet and migration service
 sudo mkdir -p /etc/containers/systemd
-sudo cp deploy/podman/microlink-api.container /etc/containers/systemd/microlink-api.container
-sudo cp deploy/podman/microlink-api-migrate.service /etc/systemd/system/microlink-api-migrate.service
+sudo cp deploy/podman/fluxq-api.container /etc/containers/systemd/fluxq-api.container
+sudo cp deploy/podman/fluxq-api-migrate.service /etc/systemd/system/fluxq-api-migrate.service
 
 # 2. Create the app.env from the example (fill in real secrets, mode 600)
-sudo mkdir -p /opt/apps/microlink-api
-sudo cp deploy/podman/app.env.example /opt/apps/microlink-api/app.env
-sudo chmod 600 /opt/apps/microlink-api/app.env
-# EDIT /opt/apps/microlink-api/app.env with real values
+sudo mkdir -p /opt/apps/fluxq-api
+sudo cp deploy/podman/app.env.example /opt/apps/fluxq-api/app.env
+sudo chmod 600 /opt/apps/fluxq-api/app.env
+# EDIT /opt/apps/fluxq-api/app.env with real values
 
 # 3. Append the gateway snippet inside the http { } block
 #    (verify the file first, then append)
@@ -50,12 +50,12 @@ sudo podman exec lb nginx -t && sudo podman exec lb nginx -s reload
 
 # 5. Reload systemd and start the API quadlet (migration runs automatically via Requires)
 sudo systemctl daemon-reload
-sudo systemctl enable --now microlink-api
+sudo systemctl enable --now fluxq-api
 
 # 6. Verify
-sudo systemctl status microlink-api
-sudo systemctl status microlink-api-migrate
-journalctl -u microlink-api -f
+sudo systemctl status fluxq-api
+sudo systemctl status fluxq-api-migrate
+journalctl -u fluxq-api -f
 curl -sf http://127.0.0.1:9001/api/health/
 curl -sf http://indemw.tech:8004/api/health/
 ```
@@ -66,10 +66,10 @@ curl -sf http://indemw.tech:8004/api/health/
 
 ```bash
 # Follow the service journal
-journalctl -u microlink-api -f
+journalctl -u fluxq-api -f
 
 # Last 100 lines
-journalctl -u microlink-api -n 100 --no-pager
+journalctl -u fluxq-api -n 100 --no-pager
 ```
 
 ---
@@ -78,12 +78,12 @@ journalctl -u microlink-api -n 100 --no-pager
 
 ```bash
 # Stop and disable the API quadlet and migration service
-sudo systemctl disable --now microlink-api
-sudo systemctl disable --now microlink-api-migrate
+sudo systemctl disable --now fluxq-api
+sudo systemctl disable --now fluxq-api-migrate
 
 # Remove the quadlet and migration service
-sudo rm /etc/containers/systemd/microlink-api.container
-sudo rm /etc/systemd/system/microlink-api-migrate.service
+sudo rm /etc/containers/systemd/fluxq-api.container
+sudo rm /etc/systemd/system/fluxq-api-migrate.service
 sudo systemctl daemon-reload
 
 # Restore gateway nginx config
@@ -91,7 +91,7 @@ sudo mv /opt/apps/gateway/nginx.conf.bak /opt/apps/gateway/nginx.conf
 sudo podman exec lb nginx -t && sudo podman exec lb nginx -s reload
 
 # Remove app.env and data (optional, contains secrets and database)
-# sudo rm -rf /opt/apps/microlink-api
+# sudo rm -rf /opt/apps/fluxq-api
 ```
 
 ---
