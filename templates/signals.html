@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+{% block page_title %}Signals - MicroLink FX{% endblock %}
+{% block page_sub %}signal pipeline{% endblock %}
+
+{% block body %}
+  <section class="banner" id="banner">
+    <div class="cell"><span class="k">Live signals</span><span class="big" id="signal-count">-</span></div>
+    <div class="cell"><span class="k">Signals in DB</span><span class="big" id="cards-count">-</span></div>
+    <div class="cell"><span class="k">Likely now</span><span class="big" id="likely-count">-</span></div>
+    <div class="cell"><span class="k">Up stream</span><span class="big n" id="up-stream">-</span></div>
+    <div class="bar" id="tick-bar"><i></i></div>
+  </section>
+
+  <section class="panel">
+    <h2>Signal emails</h2>
+    <p class="sub">Get each new signal by mail in the Weltrade template. One mail per symbol, state and day.</p>
+    <div class="email-card">
+      <div>
+        <div class="notif-time" id="email-address">-</div>
+        <div id="email-state" style="font-size:13px">checking…</div>
+      </div>
+      <button type="button" class="btn email-toggle-btn" id="email-btn" disabled>…</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Likely setups <span class="muted" id="likely-meta"></span></h2>
+    <p class="sub">Drafts the forming 15M bar would confirm if it closed now. Not signals yet.</p>
+    <table>
+      <thead><tr><th>Symbol</th><th>Side</th><th>Analyzer</th><th class="n">Entry</th><th class="n">SL</th><th class="n">R:R</th><th class="n">Conf.</th><th>Closes</th></tr></thead>
+      <tbody id="likely"></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Signals from ClickHouse <span class="muted" id="cards-meta"></span></h2>
+    <p class="sub">Written by the tick engine to the signals table. ClickHouse is the source of truth.</p>
+    <table>
+      <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="n">Confidence</th></tr></thead>
+      <tbody id="cards"></tbody>
+    </table>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Live signals</h2>
+      <table>
+        <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="n">Hits</th><th class="n">Conf.</th></tr></thead>
+        <tbody id="signals-live"></tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Live signals v2</h2>
+      <table>
+        <thead><tr><th>Strategy</th><th class="n">Count</th><th>Last</th></tr></thead>
+        <tbody id="signals-v2"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2>Signal history</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="n">Confidence</th></tr></thead>
+      <tbody id="signals-history"></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>SNR signals <span class="muted">api/v1/signals/snr</span></h2>
+    <table>
+      <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="n">Confidence</th></tr></thead>
+      <tbody id="signals-snr"></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Notifications <span class="muted" id="notif-meta"></span></h2>
+    <p class="sub">Every mail the engine sent, newest first.</p>
+    <div id="notif-list"></div>
+  </section>
+{% endblock %}
+
+{% block page_js %}
+function sigRow5(s) {
+  return td(when(sigTime(s)), "n") + td(s.symbol || "-") + td(sigSide(s)) + td(sigName(s))
+    + td(num(s.confidence, 2), "n");
+}
+
+function paintV2(data) {
+  var items = (data && data.signals) || [];
+  var byStrategy = {};
+  items.forEach(function (s) {
+    var k = s.strategy_name || s.strategy || sigName(s);
+    if (!byStrategy[k]) byStrategy[k] = { name: k, count: 0, last: "" };
+    byStrategy[k].count += 1;
+    var t = sigTime(s);
+    if (t && (!byStrategy[k].last || String(t) > String(byStrategy[k].last))) byStrategy[k].last = t;
+  });
+  var list = Object.keys(byStrategy).map(function (k) { return byStrategy[k]; });
+  list.sort(function (a, b) { return b.count - a.count; });
+  rows("signals-v2", list, function (r) {
+    return td(r.name) + td(r.count, "n") + td(when(r.last), "n");
+  }, 3);
+}
+
+function paintLikely(likely) {
+  var items = (likely && likely.items) || [];
+  text("likely-count", likely && likely.enabled ? String(items.length) : "-");
+  var meta = document.getElementById("likely-meta");
+  if (meta) meta.textContent = likely && likely.enabled ? "(" + items.length + ")" : "(unavailable)";
+  rows("likely", items, function (l) {
+    var d = Number(l.entry) >= 100 ? 2 : 5;
+    var side = String(l.direction || "").toUpperCase();
+    return td(l.symbol || "-") + "<td>" + sigBadge({ direction: side }) + "</td>"
+      + td(l.analyzer || "-") + td(fmtPrice2(l.entry, d), "n") + td(fmtPrice2(l.stop_loss, d), "n")
+      + td(num(l.risk_reward, 2), "n") + td(num(l.confidence, 0), "n")
+      + td(l.closes_at ? when(Date.parse(l.closes_at)) : "-", "n");
+  }, 8);
+}
+
+function fmtPrice2(v, d) {
+  var n = Number(v);
+  return isFinite(n) ? n.toFixed(d === undefined ? 5 : d) : "-";
+}
+
+function paintNotifs(feed) {
+  var el = document.getElementById("notif-list");
+  var meta = document.getElementById("notif-meta");
+  var items = (feed && feed.items) || [];
+  if (meta) meta.textContent = feed && feed.enabled ? "(" + items.length + ")" : "(unavailable)";
+  if (!el) return;
+  if (!items.length) {
+    el.innerHTML = '<p class="sub">No notifications yet.</p>';
+    return;
+  }
+  el.innerHTML = items.map(function (n) {
+    return '<div class="notif-item"><span class="notif-time">' + esc(n.timestamp || "-")
+      + '</span><span class="notif-text">' + esc(n.message || n.subject || "-") + "</span></div>";
+  }).join("");
+}
+
+var EMAIL = { address: "", subscribed: false, busy: false };
+
+function paintEmail(email) {
+  var addr = document.getElementById("email-address");
+  var state = document.getElementById("email-state");
+  var btn = document.getElementById("email-btn");
+  if (!email || email.enabled === false) {
+    if (addr) addr.textContent = "no mailbox";
+    if (state) state.textContent = (email && email.reason) || "email is not configured";
+    if (btn) { btn.disabled = true; btn.textContent = "unavailable"; }
+    return;
+  }
+  EMAIL.address = email.address || "";
+  EMAIL.subscribed = !!email.subscribed;
+  if (addr) addr.textContent = EMAIL.address;
+  if (state) state.textContent = EMAIL.subscribed ? "Signal emails are on" : "Signal emails are off";
+  if (btn) {
+    btn.disabled = EMAIL.busy;
+    btn.className = "btn email-toggle-btn " + (EMAIL.subscribed ? "btn-primary" : "btn-outline");
+    btn.textContent = EMAIL.busy ? "saving…" : (EMAIL.subscribed ? "Turn off" : "Turn on");
+  }
+}
+
+function toggleEmail() {
+  if (EMAIL.busy) return;
+  EMAIL.busy = true;
+  paintEmail({ enabled: true, address: EMAIL.address, subscribed: EMAIL.subscribed });
+  var body = "enabled=" + (EMAIL.subscribed ? "false" : "true");
+  fetch("/dashboard/email/", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body,
+    credentials: "same-origin"
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    EMAIL.busy = false;
+    paintEmail({ enabled: true, address: d.address || EMAIL.address, subscribed: !!d.subscribed });
+  }).catch(function () {
+    EMAIL.busy = false;
+    paintEmail({ enabled: true, address: EMAIL.address, subscribed: EMAIL.subscribed });
+  });
+}
+
+var emailBtn = document.getElementById("email-btn");
+if (emailBtn) emailBtn.addEventListener("click", toggleEmail);
+
+function refresh() {
+  get(LIVE).then(function (d) {
+    paintTicks(d);
+    var cards = d.cards || {};
+    var cc = document.getElementById("cards-count");
+    if (cc) {
+      cc.textContent = cards.enabled ? String(cards.count) : "-";
+      cc.className = "big" + (cards.enabled && cards.count > 0 ? " ok" : "");
+    }
+    paintCards(cards);
+    paintLikely(d.likely);
+    paintNotifs(d.notifications);
+    paintEmail(d.email);
+  }).catch(function () {
+    paintCards(null);
+    paintLikely(null);
+    paintNotifs(null);
+  });
+
+  get(REL + "signals/live/").then(paintSignals).catch(function () { paintSignals(null); });
+  get(REL + "signals/history/").then(paintHistory).catch(function () { paintHistory(null); });
+  get(REL + "signals/live-v2/").then(paintV2).catch(function () { paintV2(null); });
+  get(REL + "v1/signals/snr/").then(function (d) {
+    rows("signals-snr", (d && d.signals) || [], sigRow5, 5);
+  }).catch(function () { rows("signals-snr", [], sigRow5, 5); });
+
+  stamp("up-stream");
+}
+
+refresh();
+microlinkSubscribe(refresh);          // push from Pusher
+setInterval(refresh, 60000);     // fallback if the socket drops
+{% endblock %}
+{% block foot %}signal pipeline{% endblock %}

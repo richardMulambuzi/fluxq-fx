@@ -1,188 +1,363 @@
-# Auto FX MW
+# MicroLink FX — Backend
 
-Auto FX MW (Auto FX Malawi) is a full-stack, broker-connected forex trading platform. It ingests live ticks, builds multi-timeframe market structure, generates trade signals from a rule-based strategy engine, applies quality and risk gates, and executes orders through cTrader / Pepperstone. A backtesting and cost-aware measurement harness sits behind the pipeline.
+The trading backend of **MicroLink FX (MicroLink FX)**: a Django service that ingests live market data, analyses multi-timeframe price structure, produces trade signals, applies risk and quality gates, and executes orders through a broker.
 
-A monorepo with two applications:
+- Django 5.2 + Django REST Framework + drf-yasg
+- ClickHouse for ticks, candles, signals and trade history
+- cTrader Open API (Pepperstone) for market data and execution, plus a mock provider for development
+- Docker for deployment
 
-| Path | What it is | Stack |
-|------|------------|-------|
-| [`njira_markets/`](njira_markets/) | Trading backend: signal engine, risk manager, broker integration, REST API | Django 5.2 + DRF, ClickHouse, cTrader Open API, background workers |
-| [`njira_fx_ui/`](njira_fx_ui/) | Web dashboard: accounts, live charts, signals, trade history | Next.js 16 + React 19 + TypeScript + Tailwind |
+Web dashboard is served by Django templates in `templates/`. Platform overview: [root README](../README.md).
+
+---
+
+## Contents
+
+1. [What it does](#1-what-it-does)
+2. [Trading pipeline](#2-trading-pipeline)
+3. [Architecture and apps](#3-architecture-and-apps)
+4. [Quickstart](#4-quickstart)
+5. [Configuration](#5-configuration)
+6. [Management commands](#6-management-commands)
+7. [Backtesting and measurement](#7-backtesting-and-measurement)
+8. [Strategy roster and measured results](#8-strategy-roster-and-measured-results)
+9. [Risk management](#9-risk-management)
+10. [API](#10-api)
+11. [Testing](#11-testing)
+12. [Deployment](#12-deployment)
+13. [Known limits](#13-known-limits)
+14. [License](#14-license)
 
 ---
 
 ## 1. What it does
 
-### Automated trading
-Trades are generated and executed without manual intervention. The pipeline runs continuously: live ticks → candles → multi-timeframe structure → strategy drafts → quality gates → confirmed signal → risk sizing → broker order.
+**Automated trading** is the core capability. Trades are generated, sized and executed without manual intervention:
 
-- Real-time order execution through the cTrader Open API (Pepperstone).
-- Strategy roster is configurable, and only strategies that survive cost-aware measurement ship enabled.
-- Full backtesting over historical candles using the same analysis pipeline as live trading.
-- Runs 24/7 as a service; `TRADING_MODE` (demo / paper / live) makes live execution an explicit opt-in.
+- Executes buy and sell orders in real time against a live brokerage account.
+- Strategy roster is configurable, and only analyzers that pass cost-aware measurement are enabled by default.
+- Strategies can be backtested against historical data before going live.
+- Runs continuously as a background service.
+- Risk parameters — stop-loss, take-profit, position size — are applied automatically between signal and order.
 
-### Trading signals
-Buy/sell drafts are produced from price structure, not from a black box: multi-timeframe support/resistance levels, engulfing and pin-bar rejections, order blocks, fair-value gaps, liquidity sweeps and market structure.
+Supporting capabilities:
 
-Every signal is persisted with its full reasoning: direction, entry, stop-loss, take-profit, risk/reward, confidence, strength, the evidence dict that produced it, and a human-readable explanation chain.
-
-### Risk management
-A dedicated risk manager sits between a confirmed signal and the broker:
-
-- Position sizing from account balance and risk percentage per trade.
-- Dynamic stop-loss / take-profit and a minimum risk-to-reward floor.
-- Daily loss limit, daily trade count and daily volume caps.
-- Maximum spread guard: trades are refused when the spread is too wide.
-- Trailing stop / break-even handling on the live position.
-
-### Market analysis & visualization
-- Multi-timeframe aggregation: 1M, 5M, 15M, 30M, 1H, 4H, 1D.
-- Structure engines for support/resistance, order blocks, fair-value gaps, liquidity, volume profile / POC, micro-structure and volatility regime.
-- Session awareness and market-structure storylines, plus a contradiction advisory that warns when a setup fights current conditions.
-- UI: live charts (lightweight-charts), account overview, signals list, trade history, settings.
-
-### Backtesting & measurement
-Two independent harnesses, because they answer different questions:
-
-| Tool | Use it for |
-|------|-----------|
-| `manage.py backtest` | Full multi-strategy simulation over a CSV, using the real analysis pipeline, with the 70% win-rate gate reported per strategy. |
-| `manage.py snr_measure` | **The cost-aware, walk-forward measurement tool.** Applies spread, slippage and commission and splits the run into out-of-sample folds. This is the only number that should drive a decision. |
-| `manage.py snr_fast` | Fast, cost-free, in-sample. Useful for smoke tests only; it overstates expectancy. |
-
-### Multi-broker & operations
-- Broker abstraction layer with a Pepperstone/cTrader provider and a mock provider for development.
-- API key protected tick/trade ingest endpoints for external bridges.
-- JWT authentication, Swagger/OpenAPI docs, Pusher real-time updates to the UI.
-- Email notifications, Docker Compose deployment, structured health and metrics endpoints.
-
-### AI-assisted optimization
-A `trading_optimizer` app uses Gemini to help analyse and tune strategy parameters against measured results.
+| Capability | Detail |
+|-----------|--------|
+| Trading signals | Real-time signal drafts from multi-timeframe structure, with a persisted evidence trail and human-readable explanation per signal. |
+| Market analysis | Structure, support/resistance, order blocks, fair-value gaps, liquidity, volume profile / POC, micro-structure, volatility regime, sessions and storylines. |
+| Risk management | Balance-based position sizing, dynamic SL/TP, minimum risk-to-reward floor, daily loss/trade/volume caps, spread guard, trailing stop and break-even. |
+| Broker integration | Broker abstraction layer with a Pepperstone/cTrader Open API provider and a mock provider. Market, limit and stop orders. |
+| Multi-timeframe | 1M, 5M, 15M, 30M, 1H, 4H, 1D aggregated from the base feed. |
+| Storage | ClickHouse tables for ticks, candles, signals and trade history. |
+| Realtime | Pusher channels push signal and trade updates to the dashboard. |
+| AI-assisted tuning | A `trading_optimizer` app uses Gemini to help analyse and tune strategy parameters against measured results. |
+| Notifications | Transactional email for signals and account events. |
 
 ---
 
-## 2. Measured performance (honest numbers)
+## 2. Trading pipeline
 
-The repository's own walk-forward, cost-inclusive results are published rather than hidden. Expectancy is in R (risk multiples) per trade, net of a 1.4-pip round trip on EURUSD.
-
-| Instrument | Period | Trades | Win rate | Expectancy |
-|------------|--------|--------|----------|------------|
-| EURUSD | 2021 | 761 | 58.6% | +0.228R |
-| EURUSD | 2022 | 691 | 60.5% | +0.293R |
-| EURUSD | 2023 | 613 | 60.8% | +0.291R |
-| EURUSD | 2024 | 685 | 43.4% | **−0.151R** |
-| EURUSD | Jun 2025 | 60 | 56.7% | +0.185R |
-| XAUUSD | 2023 | — | — | +0.128R |
-| XAUUSD | 2024 | — | — | +0.290R |
-| XAUUSD | Jun 2025 | — | — | +0.380R |
-
-XAUUSD 2024 walk-forward passed 4 of 4 folds positive, with a train/test expectancy ratio of 0.59.
-
-**Known limits, stated plainly:** 2024 was an adverse year for EURUSD and no tested filter isolates it; the results are still in-sample in the sense that instrument and setup were chosen after seeing outcomes; roughly 56% of trading days produce no signal at all (structural: the enabled analyzer requires two joined 4H levels and only the two most recent are eligible). Silver (XAGUSD) is unprofitable at any win rate because the round-trip cost is 1.45–2.35R against 1R of risk, so the system does not trade it.
-
-Full detail: [`njira_markets/README.MD`](njira_markets/README.MD).
-
----
-
-## 3. Architecture
+Each closed base candle (default M1) is pushed through the same chain, whether it arrives live or from a backtest replay:
 
 ```
-        ┌──────────────┐        ┌──────────────────────────────────────────┐
-        │  Broker      │  ticks │  njira_markets (Django)                   │
-        │  cTrader /   ├───────►│  ticks engine → candle registry          │
-        │  Pepperstone │        │      → multi-timeframe aggregation       │
-        └──────┬───────┘        │      → structure / liquidity / FVG /     │
-               │  orders        │        order-block / volume-profile      │
-               ◄────────────────┤      → strategy roster → quality gates   │
-                                │      → signal engine → risk manager      │
-   ┌────────────┐               │      → execution engine                  │
-   │ ClickHouse │◄──────────────┤                                          │
-   │ ticks      │   persistence │  REST API + Swagger + JWT                │
-   │ candles    │               └───────────────┬──────────────────────────┘
-   │ signals    │                               │ Pusher / REST
-   └────────────┘               ┌───────────────▼──────────────────────────┐
-                                │  njira_fx_ui (Next.js)                   │
-                                │  dashboard · live charts · signals ·     │
-                                │  trade history · settings                │
-                                └──────────────────────────────────────────┘
+broker feed
+   │  ticks
+   ▼
+ticks engine ──► candle registry ──► multi-timeframe aggregation (1M…1D)
+                                        │
+                                        ▼
+                          intelligence engines
+                          structure · liquidity · order blocks · FVG
+                          volume profile / POC · micro-structure · volatility
+                                        │
+                                        ▼
+                          market context (MTF bias, sessions, storyline,
+                                          contradiction advisory)
+                                        │
+                                        ▼
+                          strategy roster ──► draft signals
+                                        │
+                                        ▼
+                          quality & confluence gates   ← most drafts die here
+                                        │
+                                        ▼
+                              confirmed signal  (direction, entry, SL, TP,
+                                                 confidence, strength, evidence)
+                                        │
+                                        ▼
+                                 risk manager  (sizing, caps, spread guard)
+                                        │
+                                        ▼
+                                execution engine ──► broker order
 ```
 
-The backtest engine replays base candles through the *same* pipeline the live tick engine uses, so a backtest result and a live result are produced by the same code path.
+Every stage can emit funnel counters, so it is possible to see exactly how many candidates an analyzer produced and how many survived the gates.
+
+The backtest engine (`forex/backtest/engine.py`) replays this identical chain over historical candles — the live and simulated code paths are the same.
 
 ---
 
-## 4. Tech stack
+## 3. Architecture and apps
 
-**Backend**: Python / Django 5.2, Django REST Framework, drf-yasg (OpenAPI), SimpleJWT, ClickHouse (tick, candle, signal and trade storage), cTrader Open API, pandas / numpy, backtrader, Gunicorn + WhiteNoise, Docker.
+Django apps:
 
-**Frontend**: Next.js 16, React 19, TypeScript, Tailwind CSS, Zustand, TanStack Query, lightweight-charts v5, Recharts, Framer Motion, Pusher, Firebase, Vitest, Storybook (pnpm).
+| App | Responsibility |
+|-----|----------------|
+| `forex` | Core: analysis engines, signal engine, broker layer, backtesting, risk manager, market API, ticks API, realtime, ClickHouse access, walk-forward harness. |
+| `trade` | Trade records, order execution endpoints, trade history. |
+| `signals` | Persisted signals and their lifecycle. |
+| `auth_app` | Accounts, JWT authentication, permissions. |
+| `notifications` | Email and in-app notification delivery. |
+| `bot_settings` | Per-account strategy and bot configuration. |
+| `trading_optimizer` | Gemini-assisted parameter analysis and tuning. |
+| `source` | Sphinx documentation sources. |
+| `tests` | Cross-app integration tests. |
+
+Inside `forex/`:
+
+| Module | Responsibility |
+|--------|----------------|
+| `analysis/` | 39 modules: `signal_engine.py`, `snr_breakout.py`, `marriage.py`, `engulfing.py`, `market_structure.py`, `liquidity.py`, `order_blocks.py`, `fvg.py`, `volume_profile*.py`, `confluence_gate.py`, `quality_gate.py`, `context.py`, `sessions.py`, `storyline.py`, `signal_lifecycle.py`, `volatility.py`, `microstructure.py`, `poc.py`, and the candle/cache plumbing. |
+| `backtest/` | `engine.py` (multi-strategy simulator), `parser.py` (CSV parsing for MT4/MT5 exports and HistData), `views.py`. |
+| `broker/` | `base.py`, `factory.py`, `providers/`, `config.py`, health checks. |
+| `pepperstone/` | cTrader client, `query_worker.py` (paged history worker), `ticks_engine.py` (live feed + candle closes), `execution_engine.py`. |
+| `sim/` | Cost models and reward/risk shaping used by measurement and simulation. |
+| `management/commands/` | CLI surface — see [Management commands](#6-management-commands). |
+| `walkforward.py` | Cost-aware replay with walk-forward folds. |
+| `risk_manager.py` | Position sizing, caps and spread guard. |
+| `mtf_strategy.py`, `realtime.py`, `metrics.py`, `health.py`, `streams`, `urls.py`, `swagger.py`. |
 
 ---
 
-## 5. Quickstart
+## 4. Quickstart
 
 ```bash
-# API
-cd njira_markets
-python -m venv venv && source venv/bin/activate
+python -m venv venv
+source venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env          # fill in broker + ClickHouse credentials
+
+cp .env.example .env        # then fill it in
 python manage.py migrate
 python manage.py runall --port 9090
-
-# UI
-cd ../njira_fx_ui
-pnpm install
-pnpm dev
 ```
 
-Or bring both up with Docker:
+`runall` starts the tick engine, the aggregation workers and the HTTP server together. For a lighter loop see `start_services`.
+
+Useful first checks:
 
 ```bash
-docker compose up -d --build     # API :9090, UI :3000
-```
-
-Configuration lives in `njira_markets/.env`: Django secrets, database and ClickHouse connection, broker credentials, `TRADING_PROVIDER` / `TRADING_MODE`, risk limits, spread and position limits, timeframe map, JWT and mail keys. See the environment variable tables in [`njira_markets/README.MD`](njira_markets/README.MD).
-
----
-
-## 6. Repository layout
-
-```
-.
-├── njira_markets/          Django backend
-│   ├── forex/             core app: analysis engines, broker, backtest, risk manager
-│   │   ├── analysis/      structure, liquidity, order blocks, FVG, volume profile, signal engine
-│   │   ├── backtest/      engine + MT4/MT5/HistData CSV parsing
-│   │   ├── broker/        broker abstraction and providers
-│   │   ├── pepperstone/   cTrader client, query worker, ticks engine
-│   │   └── management/    CLI: runall, backtest, snr_measure, snr_fast, snr_temporal, …
-│   ├── trade/ signals/ auth_app/ notifications/ bot_settings/ trading_optimizer/
-│   └── docs/              generated API documentation
-├── njira_fx_ui/           Next.js dashboard
-│   └── src/               app routes, components, charts, chat/notifications
-├── docs/                  architecture notes
-├── docker-compose.yml
-└── deploy.sh
+python manage.py check
+python manage.py test
+curl http://localhost:9090/api/health/
 ```
 
 ---
 
-## 7. Documentation
+## 5. Configuration
 
-- Backend documentation and measured strategy results: [`njira_markets/README.MD`](njira_markets/README.MD)
-- Frontend documentation: [`njira_fx_ui/README.md`](njira_fx_ui/README.md)
-- Architecture audit: [`docs/architecture-audit.md`](docs/architecture-audit.md)
-- Live OpenAPI schema: `/swagger` on a running API instance
+All configuration is environment based (`.env`). Nothing is committed — `.env` is gitignored.
+
+**Core**
+
+| Variable | Purpose |
+|----------|---------|
+| `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS` | Django and CORS configuration |
+| `PRIVATE_KEY_CONTENT` | JWT signing key |
+| `TRADING_PROVIDER` | `pepperstone` or `mock` (default `mock`) |
+| `TRADING_MODE` | `demo`, `paper` or `live`. `live` must be opted into explicitly. |
+| `TRADING_SYMBOLS`, `TRADING_ASSETS` | Instruments traded |
+| `TIMEFRAMES` | Timeframe map, e.g. `{"Day":86400,"4H":14400,"1H":3600,"30M":1800,"15M":900,"5M":300,"1M":60}` |
+
+**Broker**
+
+`PEPPERSTONE_CLIENT_ID`, `PEPPERSTONE_CLIENT_SECRET`, `PEPPERSTONE_ACCESS_TOKEN`, `PEPPERSTONE_REFRESH_TOKEN`, `PEPPERSTONE_ACCOUNT_ID`.
+
+**Storage**
+
+`CLICKHOUSE_HOST`, `CLICKHOUSE_PORT`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE` plus table names for ticks, candles, trade history, signals and FVG.
+
+**Risk and trade limits**
+
+| Variable | Purpose |
+|----------|---------|
+| `RISK_STARTING_BALANCE`, `RISK_ACCOUNT_ID` | Risk baseline |
+| `RISK_PERCENTAGE`, `RISK_MAX_DAILY_LOSS_PCT` | Risk per trade and the daily loss cap |
+| `RISK_MAX_SPREAD_PIPS` | Spread guard |
+| `REWARD_TO_RISK_RATIO`, `MIN_RISK_REWARD_RATIO`, `MIN_TP_PIPS`, `MAX_TP_PIPS` | Target and stop shaping |
+| `TRADE_MAX_VOLUME`, `TRADE_DAILY_LIMIT`, `TRADE_DAILY_VOLUME_LIMIT` | Volume and frequency caps |
+| `BUFFER_PIPS`, `TOLERANCE`, `MARGIN_THRESHOLD`, `PIP_VALUE` | Execution calibration |
+
+**Strategy roster**
+
+| Variable | Purpose |
+|----------|---------|
+| `SNR_MALAYSIAN_ANALYZERS` | Comma-separated analyzers to enable, e.g. `"marriage,snr"`. Invalid names are ignored. Default is `marriage` only. |
+
+**Integration**
+
+`TICKS_INGEST_API_KEY` (API key for the tick and trade ingest endpoints), `PUSHER_*` (realtime), `MAIL_*` and `RESEND_API_KEY` (email), `GEMINI_API_KEY` (trading optimizer), `DEV_URL`, `PROD_URL`, `PROD_DB_URL`.
 
 ---
 
-## 8. Disclaimer
+## 6. Management commands
 
-This software places real orders against a live brokerage account when configured to do so. Nothing in this repository is financial advice. Trading foreign exchange on margin carries a high level of risk. Measured historical results do not guarantee future results.
+```bash
+# services
+python manage.py runall --port 9090        # everything: ticks, aggregation, HTTP
+python manage.py start_services            # service group without the HTTP server
+python manage.py ticks_engine              # live tick ingest + candle closes
+python manage.py mtf_aggregator            # multi-timeframe aggregation
+python manage.py backfill_history          # historical backfill
+
+# simulation and measurement
+python manage.py backtest --csv <file> --symbol <SYM> [--timeframe 60] [--bars N] \
+                          [--strategies A,B] [--balance N] [--risk N] \
+                          [--funnel-only] [--fast]
+python manage.py snr_measure --csv <file> --symbol <SYM> [--analyzer marriage] \
+                             [--folds 4] [--spread S] [--slippage S] [--commission N]
+python manage.py snr_temporal --csv <file> --symbol <SYM>
+python manage.py snr_fast --csv <file> --symbol <SYM>
+python manage.py simulate
+```
+
+| Command | Notes |
+|---------|-------|
+| `backtest` | Full multi-strategy simulation using the real analysis pipeline. `--funnel-only` replays signals and prints the funnel without simulating trades. `--fast` skips the intelligence engines (SNR only). |
+| `snr_measure` | Cost-aware, walk-forward measurement. Applies spread, slippage and commission and reports per-fold out-of-sample results plus a train/test drift ratio. |
+| `snr_temporal` | Session/temporal distribution of signals. |
+| `snr_fast` | Cost-free and in-sample. Smoke tests only — never a tuning signal. |
+
+CSV input accepts MT4/MT5 exports (`YYYY.MM.DD,HH:MM,open,high,low,close,volume`) and HistData semicolon format, and fails fast on implausible magnitudes (e.g. a gold series with EURUSD-sized prices).
 
 ---
 
-## 9. License
+## 7. Backtesting and measurement
 
-MIT © 2026 Richard Mlambuzi. See [LICENSE](LICENSE).
+There are deliberately three tools, because they answer different questions.
+
+| Tool | Costs modelled | Out-of-sample | Use for |
+|------|----------------|---------------|---------|
+| `snr_fast` | ✗ | ✗ | smoke tests |
+| `backtest` | ✗ | ✗ | full-pipeline behaviour and the win-rate gate per strategy |
+| `snr_measure` | ✓ spread + slippage + commission | ✓ walk-forward folds | **any decision that changes the strategy** |
+
+Costs are applied in R (risk-multiple) space, which avoids the contract-size errors that make naive "dollars per pip" estimates wrong by orders of magnitude:
+
+```
+cost_in_R = (2 × spread + 2 × slippage) / |entry − stop|
+pnl_usd   = (move_in_R − cost_in_R) × balance × risk_fraction
+```
+
+Exits are deliberately conservative: when a single bar spans both the stop and the target, the **stop** is taken, because OHLC data cannot say which printed first. Entry fills are located by matching the recorded entry price to the candle that produced it, falling back to the confirmation bar.
+
+Example:
+
+```bash
+python manage.py snr_measure --csv EURUSD_2024.csv --symbol EURUSD \
+    --analyzer marriage --folds 4 --balance 100000 \
+    --spread 0.00012 --slippage 0.00002
+```
+
+Default cost parameters are instrument-specific and expressed in price units:
+
+| Instrument | Spread | Slippage |
+|------------|--------|----------|
+| EURUSD | 0.00012 (1.2 pips) | 0.00002 |
+| XAUUSD | 0.30 / oz | 0.05 |
+
+The report ends with a cost-realism diagnostic — the stop-width distribution and the round-trip cost expressed in R at the median stop — and flags `COSTS EXCEED 1R` when a market cannot be traded profitably at any win rate.
+
+---
+
+## 8. Strategy roster and measured results
+
+The Malaysian SNR family contains six analyzers: `snr`, `engulfing`, `marriage`, `flip`, `qml` and `confluence`.
+
+**Only `marriage` ships enabled.** The others remain in the codebase and unit-tested but are disabled by default, because cost-aware walk-forward measurement showed negative expectancy for them. They can be re-enabled with the `SNR_MALAYSIAN_ANALYZERS` environment variable. A draft without an `evidence["analyzer"]` tag is dropped rather than guessed.
+
+Measured expectancy, EURUSD, net of a 1.4-pip round trip, in R per trade:
+
+| Period | Trades | Win rate | Expectancy |
+|--------|--------|----------|------------|
+| 2021 | 761 | 58.6% | +0.228R |
+| 2022 | 691 | 60.5% | +0.293R |
+| 2023 | 613 | 60.8% | +0.291R |
+| 2024 | 685 | 43.4% | **−0.151R** |
+| Jun 2025 | 60 | 56.7% | +0.185R |
+
+XAUUSD at a $0.30/oz spread: 2023 **+0.128R**, 2024 **+0.290R**, Jun 2025 **+0.380R**. XAUUSD 2024 passed walk-forward 4 of 4 folds positive with a train/test expectancy ratio of 0.59.
+
+**XAGUSD is not tradable with this system.** The round-trip cost is 1.45–2.35R against 1R of risk, so it is unprofitable at any win rate; breakeven would need a spread around 0.008 (0.8 cents/oz), far tighter than retail silver.
+
+---
+
+## 9. Risk management
+
+`forex/risk_manager.py` sits between a confirmed signal and the broker:
+
+- Position size derived from account balance and the risk percentage per trade.
+- Stop-loss and take-profit applied to every order; a minimum risk-to-reward floor rejects setups with no room.
+- Daily loss cap, daily trade count cap and daily volume cap.
+- Spread guard — orders are refused when the current spread exceeds the configured maximum.
+- Break-even and trailing-stop management on an open position.
+- Account state, margin threshold and volume limits validated before submission.
+
+---
+
+## 10. API
+
+- JWT-authenticated REST API (SimpleJWT) with per-account permissions.
+- OpenAPI schema and interactive docs served by drf-yasg at `/swagger`.
+- Tick and trade ingest endpoints secured with an `X-API-Key` header (`TICKS_INGEST_API_KEY`) for external bridges.
+- Health and metrics endpoints for monitoring.
+- Pusher channels for realtime signal and trade updates to the dashboard.
+
+---
+
+## 11. Testing
+
+The suite is run with Django's test runner:
+
+```bash
+python manage.py test
+```
+
+Coverage includes the signal engine and analyzers, the Malaysian SNR family, marriage, the backtest engine and MTF flow, walk-forward behaviour, win-rate gates, the strategy registry, quality gates, signal de-duplication, authentication and authorisation, the market API and the architecture boundary rules.
+
+---
+
+## 12. Deployment
+
+```bash
+docker compose up -d --build
+```
+
+Or from the repository root:
+
+```bash
+./deploy.sh          # down --remove-orphans, build --no-cache, up -d
+```
+
+The API container runs `python manage.py runall --port 9090` behind Gunicorn with WhiteNoise serving static files.
+
+---
+
+## 13. Known limits
+
+These are published deliberately, because a measured number that hides its own weaknesses is worse than no number.
+
+- Results are still **in-sample** in the sense that instrument and setup were chosen after seeing outcomes.
+- **2024 was an adverse year for EURUSD** (−0.151R over 685 trades) and no tested filter isolates that regime.
+- Roughly **56% of trading days produce no signal at all**. This is structural: `marriage` requires two 4H SNR levels to be joined, and only the two most recent levels are eligible.
+- The core `snr` analyzer fires only **2–7 times a year**, which is too few trades to measure meaningfully.
+- **Silver is not tradable** with this system at retail spreads (see above).
+- `backtest` does not model costs, so its P&L will always look better than `snr_measure`. Only `snr_measure` should be trusted for a decision.
+
+---
+
+## 14. License
+
+MIT © 2026 Richard Mlambuzi — see the root [LICENSE](../LICENSE).
+
+This software places real orders when configured for live mode. Nothing here is financial advice.

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block page_title %}Retention audit - MicroLink FX{% endblock %}
+{% block page_sub %}audit log{% endblock %}
+
+{% block body %}
+  <section class="panel">
+    <h2>Audit log</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Table</th><th>Partition</th><th>Status</th><th>Duration</th></tr></thead>
+      <tbody id="audit-rows"></tbody>
+    </table>
+  </section>
+{% endblock %}
+
+{% block page_js %}
+function loadAudit() {
+  get(REL + "retention/audit/?limit=50").then(function (d) {
+    var items = (d.data && d.data.items) || [];
+    rows("audit-rows", items, function (a) {
+      return td(when(a.event_time)) + td(a.actor) + td(a.action)
+        + td(a.table_name) + td(a.partition_id || "-") + td(a.status)
+        + td(a.duration_ms, "n");
+    }, 7);
+  }).catch(onErr("audit-rows", "ERROR"));
+}
+loadAudit();
+{% endblock %}
