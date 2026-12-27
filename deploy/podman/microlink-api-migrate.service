@@ -1,0 +1,25 @@
+[Unit]
+Description=MicroLink FX API database migration and static collection
+Before=microlink-api.service
+Wants=microlink-api.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/bin/mkdir -p /opt/apps/microlink-api/data/signals
+ExecStartPre=/usr/bin/touch /opt/apps/microlink-api/data/db.sqlite3
+ExecStart=/usr/bin/podman run --rm --network=host \
+  --volume /opt/apps/microlink-api/data/db.sqlite3:/app/db.sqlite3:Z \
+  --volume /opt/apps/microlink-api/data/signals:/app/signals:Z \
+  --env-file /opt/apps/microlink-api/app.env \
+  microlink-api:local \
+  python manage.py migrate --noinput
+ExecStart=/usr/bin/podman run --rm --network=host \
+  --volume /opt/apps/microlink-api/data/db.sqlite3:/app/db.sqlite3:Z \
+  --volume /opt/apps/microlink-api/data/signals:/app/signals:Z \
+  --env-file /opt/apps/microlink-api/app.env \
+  microlink-api:local \
+  python manage.py collectstatic --noinput
+
+[Install]
+WantedBy=multi-user.target

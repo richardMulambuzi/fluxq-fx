@@ -1,45 +1,17 @@
-# OS
 .DS_Store
-
-# Python
 __pycache__/
-*.py[cod]
-*.egg-info/
-myvenv/
-venv/
-.venv/
-db.sqlite3
-staticfiles/
-media/
-*.log
-
-# secrets — never commit
+*.pyc
+*.pyo
+*.sqlite3
 .env
 .env.*
 !.env.example
-
-# Node / Next.js
-node_modules/
-.next/
-out/
-dist/
-build/
-*.tsbuildinfo
-
-# bulk market data (regenerable) + local tooling state
-historical-data/
-*.csv
+.venv*/
+venv/
+myvenv/
+staticfiles/
 graphify-out/
-.pytest_cache/
+_archive/
 .tmp/
-.opencode/
-.fallow/
-
-# third-party reference material — keep out of the published repo
-PDF/SNR Malaysia.pdf
-
-# generated signal cards (runtime output, not source)
-njira_markets/signals/*/
-
-.playwright-mcp/
-DISK_REPORT_server_indemw_tech.docx
+node_modules/
+historical-data/

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "🚀 Building and starting Njira Auto FX..."
+echo "🚀 Building and starting MicroLink Auto FX..."
 docker compose down --remove-orphans
 docker compose build --no-cache
 docker compose up -d
