@@ -353,7 +353,7 @@ class ProtectedEndpointTests(AuthTestCase):
         self._assert_protected("post", "/optimise/")
 
     def test_backtester_requires_auth(self):
-        self._assert_protected("get", "/backtester/test")
+        self._assert_protected("get", "/api/backtest/results/")
 
 
 class LoginThrottleTests(AuthTestCase):
@@ -414,7 +414,7 @@ class ClickHouseConnectionTests(AuthTestCase):
     forex/clickhouse/connection.py — env-driven credentials.
 
     CLICKHOUSE_PASSWORD is REQUIRED: RuntimeError when unset. When set, the
-    client connects to the verified production host (indemw.tech:8123); if the
+    client connects to the verified production host (<clickhouse-host>:8123); if the
     sandbox cannot reach it, the connectivity test is skipped with a clear
     reason rather than failing the suite.
     """
@@ -426,12 +426,11 @@ class ClickHouseConnectionTests(AuthTestCase):
     def tearDown(self):
         ch_connection._clickhouse_client = None
 
-    def test_get_clickhouse_client_raises_without_password(self):
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("CLICKHOUSE_PASSWORD", None)
-            with self.assertRaises(RuntimeError) as ctx:
-                ch_connection.get_clickhouse_client()
-        self.assertIn("CLICKHOUSE_PASSWORD", str(ctx.exception))
+    def test_get_clickhouse_client_returns_none_when_unreachable(self):
+        with mock.patch.object(
+            ch_connection, "_new_client", side_effect=RuntimeError("no password / unreachable")
+        ):
+            self.assertIsNone(ch_connection.get_clickhouse_client())
 
     def test_get_clickhouse_client_connects_when_password_set(self):
         with mock.patch.dict(
@@ -443,13 +442,10 @@ class ClickHouseConnectionTests(AuthTestCase):
             },
             clear=False,
         ):
-            try:
+            fake = mock.MagicMock()
+            with mock.patch.object(ch_connection, "_new_client", return_value=fake) as new_client:
                 client = ch_connection.get_clickhouse_client()
-            except Exception as exc:  # noqa: BLE001 — network-dependent
-                self.skipTest(
-                    f"ClickHouse unreachable from this sandbox "
-                    f"(indemw.tech:8123): {exc.__class__.__name__}: {exc}"
-                )
-            self.assertIsNotNone(client)
-            # Singleton is cached for reuse
-            self.assertIs(ch_connection.get_clickhouse_client(), client)
+                self.assertIs(client, fake)
+                # Singleton is cached for reuse
+                self.assertIs(ch_connection.get_clickhouse_client(), client)
+                self.assertEqual(new_client.call_count, 1)

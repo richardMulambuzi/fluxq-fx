@@ -5,6 +5,7 @@ WORKDIR /app
 # Install runtime dependencies only (no compiler needed on glibc with manylinux wheels)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
+    libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Create virtual environment
@@ -23,7 +24,9 @@ RUN pip install --no-cache-dir "cryptography>=49.0.0" && \
     pip install --no-cache-dir --no-deps pyOpenSSL==26.2.0 && \
     pip install --no-cache-dir --no-deps ctrader-open-api==0.9.2 && \
     grep -v -E '^(ctrader-open-api|pyOpenSSL==|cryptography)' requirements.txt > /tmp/reqs-clean.txt && \
-    pip install --no-cache-dir -r /tmp/reqs-clean.txt
+    pip install --no-cache-dir -r /tmp/reqs-clean.txt && \
+    pip install --no-cache-dir scikit-learn lightgbm xgboost && \
+    pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
 
 # Copy the entire project into the container
 COPY . .

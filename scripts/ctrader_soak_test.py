@@ -18,7 +18,7 @@ for line in (ROOT / ".env").read_text().splitlines():
 from twisted.internet import reactor
 from ctrader_open_api import Protobuf
 from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOAPayloadType
-from forex.pepperstone.client import PepperstoneSession, get_credentials, price_scale
+from forex.ctrader.client import CtraderSession, get_credentials, price_scale
 
 
 def main():
@@ -69,7 +69,7 @@ def main():
             return
         reactor.callLater(1, tick)
 
-    session = PepperstoneSession(creds, symbols=symbols, on_ready=on_ready, on_message=on_message, on_error=on_error)
+    session = CtraderSession(creds, symbols=symbols, on_ready=on_ready, on_message=on_message, on_error=on_error)
     session.start()
     reactor.callLater(1, tick)
     reactor.callLater(args.seconds + 30, lambda: (print("timeout"), session.stop(), reactor.running and reactor.stop()))

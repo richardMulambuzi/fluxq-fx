@@ -18,7 +18,7 @@ import io
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +35,7 @@ from forex.backtest.parser import (
     parse_csv,
     parse_tf_csv,
 )
-from forex.models import BacktestResult as BacktestResultModel
+from forex.models import BacktestResult as BacktestResultModel, TradeFill
 
 logger = logging.getLogger("forex.backtest.views")
 
@@ -95,9 +95,14 @@ def _write_signals_md(symbol: str, result: Any, payload: dict, csv_name: str) ->
         lines.append(f"- **Entry:** {t.get('entry')}")
         lines.append(f"- **Stop loss:** {t.get('stop_loss')}")
         lines.append(f"- **Take profit:** {t.get('take_profit')}")
+        lines.append(f"- **Signal → Order → Fill:** {t.get('signal_id') or '—'} → {t.get('order_id') or '—'} → {t.get('fill_id') or '—'} ({t.get('order_status', 'FILLED')})")
+        lines.append(f"- **Requested / fill price:** {t.get('requested_price', t.get('entry'))} / {t.get('fill_price', '—')}")
+        lines.append(f"- **Filled volume:** {t.get('filled_volume', '—')}")
+        lines.append(f"- **Signal bar / emitted:** {t.get('signal_bar_time') or '—'} / {t.get('emitted_time') or '—'}")
         lines.append(f"- **Entry time:** {t.get('entry_time') or '—'}")
         lines.append(f"- **Exit:** {t.get('exit')} @ {t.get('exit_time') or '—'}")
-        lines.append(f"- **Outcome:** {t.get('outcome')} · PnL {t.get('pnl')}")
+        lines.append(f"- **Outcome:** {t.get('outcome')} · Gross {t.get('gross_pnl', '—')} · Net PnL {t.get('pnl')} · Cost {t.get('cost_usd', 0)}")
+        lines.append(f"- **Cost detail:** {t.get('cost_detail') or '—'}")
         lines.append("")
         lines.append("**Why?**")
         lines.append("")
@@ -285,6 +290,42 @@ def _persist(model_cls, request, uploaded, symbol, result, payload) -> Any:
     )
 
 
+def _apply_fee_overrides(fee, data: Any) -> None:
+    """Apply per-request spread/commission/slippage overrides onto the schedule."""
+    for key in ("spread_pips", "commission_per_side_usd", "commission_per_lot_usd", "slippage_pips"):
+        value = data.get(key)
+        if value is not None and str(value) != "":
+            try:
+                setattr(fee, key, max(0.0, float(value)))
+            except (TypeError, ValueError):
+                pass
+
+
+def _captured_spreads_for(symbol: str, candles: list[dict], base_tf: int) -> list[dict]:
+    if not candles:
+        return []
+    try:
+        from forex.clickhouse.connection import get_clickhouse_client
+        from forex.clickhouse.schema import get_captured_spreads
+        client = get_clickhouse_client()
+        if not client:
+            return []
+        start = min(c["open_time"] for c in candles)
+        end = max(c["open_time"] for c in candles) + timedelta(seconds=max(60, int(base_tf)))
+        return get_captured_spreads(client, symbol, start, end)
+    except Exception as exc:  # noqa: BLE001 - fall back to configured fee schedule
+        logger.debug("captured spreads unavailable for %s: %s", symbol, exc)
+        return []
+
+
+def _cost_model_meta(captured_spreads: list[dict], fee) -> dict:
+    return {
+        "captured_spread_points": len(captured_spreads),
+        "fallback_spread_pips": fee.spread_pips,
+        "spread_source": "captured_ticks" if captured_spreads else "fee_schedule",
+    }
+
+
 def _parse_and_run(request):
     """Shared parse + run for both endpoints.  Returns (Response|None, symbol, payload, model)."""
     prepared = _prepare_input(request)
@@ -292,14 +333,20 @@ def _parse_and_run(request):
         return prepared[1], None, None, None
     candles, symbol, strategies, higher, base_tf = prepared[0]
 
-    engine = BacktestEngine(strategy_mode=",".join(strategies) if strategies else "malysian")
+    from forex.research.cost_model import FeeSchedule
+    fee = FeeSchedule.from_env()
+    _apply_fee_overrides(fee, request.data)
+    captured_spreads = _captured_spreads_for(symbol, candles, base_tf)
+    engine = BacktestEngine(strategy_mode=",".join(strategies) if strategies else "all")
     result = engine.run(
         candles, symbol, strategies=strategies,
         base_timeframe=base_tf, higher_tf_candles=higher or None,
+        fee_schedule=fee, captured_spreads=captured_spreads,
     )
 
     payload = result.to_dict()
     payload["timeframes_used"] = _timeframes_used(higher, base_tf)
+    payload["cost_model"] = _cost_model_meta(captured_spreads, fee)
     model = _persist(BacktestResultModel, request, request.FILES.get("file"),
                      symbol, result, payload)
     # Persist a timestamped signal report for offline backtest/verification.
@@ -339,7 +386,7 @@ def backtest_upload_stream(request):
         return prepared[1]
     candles, symbol, strategies, higher, base_tf = prepared[0]
 
-    engine = BacktestEngine(strategy_mode=",".join(strategies) if strategies else "malysian")
+    engine = BacktestEngine(strategy_mode=",".join(strategies) if strategies else "all")
 
     def sse_events():
         progress_events: list[str] = []
@@ -347,15 +394,21 @@ def backtest_upload_stream(request):
         def on_progress(info: dict) -> None:
             progress_events.append(f"data: {json.dumps(info)}\n\n")
 
+        from forex.research.cost_model import FeeSchedule
+        fee = FeeSchedule.from_env()
+        _apply_fee_overrides(fee, request.data)
+        captured_spreads = _captured_spreads_for(symbol, candles, base_tf)
         result = engine.run(
             candles, symbol, strategies=strategies, progress_callback=on_progress,
             base_timeframe=base_tf, higher_tf_candles=higher or None,
+            fee_schedule=fee, captured_spreads=captured_spreads,
         )
         for event in progress_events:
             yield event
 
         payload = result.to_dict()
         payload["timeframes_used"] = _timeframes_used(higher, base_tf)
+        payload["cost_model"] = _cost_model_meta(captured_spreads, fee)
         model = _persist(
             BacktestResultModel, request, request.FILES.get("file"),
             symbol, result, payload,
@@ -394,6 +447,113 @@ def backtest_results(request):
         for m in qs
     ]
     return Response({"success": True, "data": data})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def backtest_journal(request):
+    limit = min(max(int(request.query_params.get("limit", 200)), 1), 2000)
+    qs = BacktestResultModel.objects.all().order_by("-created_at")[:20]
+    rows = []
+    for m in qs:
+        for t in (m.trades or []):
+            rows.append({
+                "source": "backtest",
+                "backtest_id": m.id,
+                "symbol": t.get("symbol") or m.symbol,
+                "side": t.get("direction") or t.get("side"),
+                "strategy": t.get("strategy"),
+                "signal_id": t.get("signal_id"),
+                "order_id": t.get("order_id"),
+                "fill_id": t.get("fill_id"),
+                "order_status": t.get("order_status", "FILLED"),
+                "entry": t.get("entry"),
+                "requested_price": t.get("requested_price", t.get("entry")),
+                "fill_price": t.get("fill_price", t.get("entry")),
+                "filled_volume": t.get("filled_volume", t.get("filled_units")),
+                "stop_loss": t.get("initial_stop_loss") or t.get("stop_loss"),
+                "take_profit": t.get("take_profit"),
+                "exit": t.get("exit"),
+                "rr": None,
+                "pnl": t.get("pnl"),
+                "gross_pnl": t.get("gross_pnl"),
+                "net_pnl": t.get("net_pnl", t.get("pnl")),
+                "outcome": t.get("outcome"),
+                "time": t.get("exit_time") or t.get("entry_time") or m.created_at.isoformat(),
+                "created_at": t.get("entry_time") or m.created_at.isoformat(),
+                "signal_bar_time": t.get("signal_bar_time"),
+                "emitted_time": t.get("emitted_time"),
+                "cost_usd": t.get("cost_usd"),
+                "cost_detail": t.get("cost_detail"),
+                "spread_pips": t.get("spread_pips"),
+                "slippage_usd": t.get("slippage_usd"),
+                "commission_usd": t.get("commission_usd"),
+                "matched": bool(
+                    t.get("signal_id") and t.get("order_id")
+                    and t.get("fill_price") is not None
+                ),
+            })
+    fills = TradeFill.objects.select_related("decision").order_by("-created_at")[:limit]
+    for f in fills:
+        d = f.decision
+        payload = (d.payload if d else None) or f.payload or {}
+        pnl = payload.get("pnl")
+        if pnl is None:
+            pnl = payload.get("pnl_usd")
+        if pnl is None:
+            pnl = payload.get("net_pnl")
+        outcome = payload.get("outcome")
+        if outcome is None:
+            if pnl is not None:
+                try:
+                    pnl_val = float(pnl)
+                    outcome = "win" if pnl_val > 0 else ("loss" if pnl_val < 0 else "breakeven")
+                except (TypeError, ValueError):
+                    outcome = None
+            if outcome is None:
+                outcome = "open" if f.status in (TradeFill.STATUS_PENDING, TradeFill.STATUS_RECONCILED) else f.status.lower()
+        signal_id = (d.signal_id if d else "") or payload.get("signal_id") or ""
+        order_id = f.broker_order_id or payload.get("order_id") or ""
+        rows.append({
+            "source": "live",
+            "trade_fill_id": f.id,
+            "decision_id": d.id if d else None,
+            "symbol": f.symbol,
+            "side": f.side,
+            "strategy": d.strategy if d else "",
+            "signal_id": signal_id,
+            "order_id": order_id,
+            "fill_id": f.id,
+            "status": f.status,
+            "order_status": d.status if d else "",
+            "outcome": outcome,
+            "entry": payload.get("entry") or payload.get("price"),
+            "requested_price": f.requested_price,
+            "fill_price": f.fill_price,
+            "filled_volume": f.filled_volume,
+            "exit": payload.get("exit_price") or payload.get("exit"),
+            "stop_loss": payload.get("stop_loss"),
+            "take_profit": payload.get("take_profit"),
+            "rr": None,
+            "pnl": pnl,
+            "gross_pnl": payload.get("gross_pnl"),
+            "net_pnl": payload.get("net_pnl", pnl),
+            "fee": f.fee,
+            "commission_usd": f.fee,
+            "slippage": f.slippage,
+            "slippage_usd": f.slippage,
+            "time": payload.get("closed_at") or (f.created_at.isoformat() if f.created_at else ""),
+            "created_at": f.created_at.isoformat() if f.created_at else "",
+            "signal_bar_time": payload.get("signal_bar_time"),
+            "emitted_time": payload.get("emitted_time"),
+            "cost_usd": payload.get("cost_usd"),
+            "cost_detail": payload.get("cost_detail"),
+            "spread_pips": payload.get("spread_pips"),
+            "matched": bool(signal_id and order_id and f.fill_price is not None),
+        })
+    rows.sort(key=lambda r: r.get("created_at") or r.get("time") or "", reverse=True)
+    rows = rows[:limit]
+    return Response({"success": True, "count": len(rows), "trades": rows})
 
 
 @api_view(["GET"])

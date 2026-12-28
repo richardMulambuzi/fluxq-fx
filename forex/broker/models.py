@@ -2,7 +2,7 @@
 Normalized broker domain models (dataclasses, NOT Django models).
 
 These are provider-agnostic value objects that every provider implementation
-(pepperstone, mock) converts its native SDK types into. They are plain
+(ctrader, mock) converts its native SDK types into. They are plain
 frozen dataclasses so they can be passed across process boundaries (queues,
 caching, API serialization) without ORM overhead.
 
@@ -30,8 +30,9 @@ logger = logging.getLogger("forex.broker.models")
 class ProviderName(str, Enum):
     """Supported trading providers."""
 
-    PEPPERSTONE = "pepperstone"
+    CTRADER = "ctrader"
     MOCK = "mock"
+    PEPPERSTONE = "ctrader"
 
 
 class TradingMode(str, Enum):

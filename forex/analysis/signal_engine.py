@@ -12,11 +12,13 @@ Runs on every candle close event, not on throttled Pusher stream.
 """
 from __future__ import annotations
 
+import copy
 import logging
+from contextvars import ContextVar
 import os
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from forex.analysis.market_structure import MarketStructureEngine, Bias, MarketRegime
@@ -32,6 +34,10 @@ from forex.analysis.session import SessionEngine
 from forex.analysis.context import MarketContextEngine
 from forex.analysis.signal_lifecycle import (
     SignalLifecycleManager, Signal, SignalState,
+)
+from forex.analysis.signal_gate import (
+    Signal as GateSignal,
+    evaluate_signal as evaluate_signal_gate,
 )
 from forex.analysis.contradiction import ContradictionEngine, ContradictionReport
 from forex.analysis.cache import HotCache
@@ -148,6 +154,34 @@ STRUCTURAL_LOOKBACK = 20
 # p.73 step 5 - "ENTER AT RETEST OF LTF ENGULFING ZONE").
 ENGULFING_RETEST_WINDOW = 6
 MALAYSIAN_CONF_BASE = 50.0
+
+
+_SNR_PARAM_OVERRIDES: ContextVar[dict[str, Any]] = ContextVar("snr_param_overrides", default={})
+_SNR_PARAM_KEYS = {
+    "SNR_TOUCH_PCT": "touch_pct",
+    "SNR_CLEAN_PCT": "clean_pct",
+    "SNR_REJECTION_OFFSET": "rejection_offset",
+    "SNR_BOOK_VALIDATION_OFFSET": "book_validation_offset",
+    "SNR_BOOK_MAX_SCAN": "book_max_scan",
+    "SNR_H4_RECENT_BARS": "h4_recent_bars",
+    "SNR_MIN_STOP_PIPS": "min_stop_pips",
+    "SNR_RETEST_MAX_AGE": "retest_max_age",
+    "SNR_BREAKOUT_MAX_AGE": "breakout_max_age",
+    "SNR_LEVEL_SCAN": "level_scan",
+    "SNR_MAX_RR": "max_rr",
+    "SNR_MIN_RR": "min_rr",
+    "SNR_TREND_H1_LOOKBACK": "trend_h1_lookback",
+    "SNR_LTF_ZONE_SEARCH": "ltf_zone_search",
+    "SNR_STALE_BARS": "stale_bars",
+    "SNR_WEIGHT_ENGULFING": "weight_engulfing",
+    "SNR_WEIGHT_PIN_BAR": "weight_pin_bar",
+    "SNR_WEIGHT_FRESH": "weight_fresh",
+    "MALAYSIAN_CONF_BASE": "confidence_base",
+}
+
+
+def _snr_param(const_name: str, default: Any) -> Any:
+    return _SNR_PARAM_OVERRIDES.get().get(_SNR_PARAM_KEYS[const_name], default)
 MALAYSIAN_CONF_CLEAN = 25.0
 MALAYSIAN_CONF_BREAKOUT_BODY = 25.0
 # Counter-trend (against the H1 storyline) trades are the risky class: they are
@@ -427,6 +461,7 @@ class SignalEngine:
         retest_engine: RetestEngine | None = None,
         quality_gate: "QualityGate | None" = None,
         lifecycle: SignalLifecycleManager | None = None,
+        strategy_params: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         self._cache = cache
         # Careful: the caller may pass still-empty dicts that get populated AFTER
@@ -457,6 +492,7 @@ class SignalEngine:
             lifecycle if lifecycle is not None else SignalLifecycleManager()
         )
         self._primed_for: str | None = None
+        self._strategy_params: dict[str, dict[str, Any]] = copy.deepcopy(strategy_params or {})
         if lifecycle is None:
             from forex.analysis.signal_lifecycle import set_global_lifecycle
 
@@ -474,8 +510,38 @@ class SignalEngine:
         self._recent_signals: list[dict] = []
         self._last_strategy_reports: dict[str, list[StrategyReport]] = {}
         # One engine per strategy mode: each keeps its own timeframe-keyed
-        # sub-engines, so no strategy inherits state primed by another.
+        # sub-engines/lifecycle, so strategies can run in parallel.
         self._mode_engines: dict[str, SignalEngine] = {}
+        self._mode_engines_lock = __import__("threading").Lock()
+
+    def _make_strategy(self, strategy_cls):
+        params = (getattr(self, "_strategy_params", None) or {}).get(strategy_cls.name)
+        return strategy_cls(params=params)
+
+    def _resolved_params(self, mode: str) -> dict[str, Any]:
+        strategy_cls = StrategyRegistry.get(mode)
+        if strategy_cls is None:
+            return {}
+        return self._make_strategy(strategy_cls).params
+
+    def _mtf_params(self, params: Optional[dict] = None) -> dict[str, Any]:
+        if params is None:
+            params = self._resolved_params("Moving_averages")
+        out = dict(params)
+        if "timeframes" in out:
+            out["timeframes"] = dict(out["timeframes"])
+        return out
+
+    def _with_strategy_metadata(self, signals, mode: str):
+        strategy_cls = StrategyRegistry.get(mode)
+        if strategy_cls is None:
+            return signals
+        meta = self._make_strategy(strategy_cls).metadata()
+        for signal in signals:
+            evidence = getattr(signal, "confidence_evidence", None)
+            if isinstance(evidence, dict):
+                evidence.setdefault("strategy", meta)
+        return signals
 
     def preview_malaysian(self, symbol: str, forming: dict) -> list[SignalDraft]:
         """Drafts the gates would test if the still-open ``forming`` bar closed now.
@@ -500,12 +566,62 @@ class SignalEngine:
         return self._lifecycle.find_active_setup(
             symbol, direction, f"malysian:{analyzer}") is not None
 
+    def _ict_features_for(self, symbol: str, closed_tf: int | None) -> dict:
+        try:
+            from forex.research.ict_features import build_ict_features
+            tf = int(closed_tf) if closed_tf in (60, 300, 900, 3600) else 300
+            # Causal path: use the in-memory closed-candle cache (identical in
+            # live and backtest).  Only fall back to ClickHouse in live mode —
+            # during a backtest ClickHouse holds future bars relative to replay.
+            rows = self._cache.get(symbol, tf, 300) if self._cache else []
+            if not rows:
+                if getattr(self, "_backtest_mode", False):
+                    return {}
+                from forex.clickhouse.connection import get_clickhouse_client
+                from forex.clickhouse.schema import get_candles_from_ch
+                client = get_clickhouse_client()
+                rows = get_candles_from_ch(client, symbol, tf, 300)
+            if not rows:
+                return {}
+            import pandas as pd
+            df = pd.DataFrame(rows)
+            if "open_time" in df.columns:
+                df = df.sort_values("open_time")
+            feat = build_ict_features(df)
+            last = feat.iloc[-1].to_dict() if len(feat) else {}
+            keep = ["fvg_new_dir","fvg_size_atr","fvg_impulse_z","sweep_dir","sweep_penetration_atr","sweep_close_reclaim_atr","sweep_wick_body_ratio","sweep_level_age_bars","bars_since_last_sweep","dist_nearest_bull_fvg_atr","dist_nearest_bear_fvg_atr","fvg_fill_pct_nearest_bull","fvg_fill_pct_nearest_bear","in_discount_flag","ob_bos_vs_choch","ob_new_dir","ob_height_atr","ob_displacement_atr","dist_to_bull_ob_atr","fvg_overlap_ob_flag"]
+            out = {}
+            for k in keep:
+                v = last.get(k)
+                if v is None:
+                    continue
+                try:
+                    if hasattr(v, "item"):
+                        v = v.item()
+                    if isinstance(v, float) and (pd.isna(v)):
+                        continue
+                except Exception:
+                    pass
+                out[k] = v
+            out["timeframe"] = tf
+            out["bars"] = int(len(feat))
+            return out
+        except Exception:
+            return {}
+
     def evaluate(
         self,
         symbol: str,
         strategy_mode: str = "malysian",
         closed_tf: int | None = None,
         skip_status: bool = False,
+        now: datetime | None = None,
+        bar_close_time: datetime | None = None,
+        emitted_time: datetime | None = None,
+        bid: float | None = None,
+        ask: float | None = None,
+        spread_pips: float | None = None,
+        merge_combined: bool = True,
     ) -> list[Signal]:
         """
         Evaluate all timeframes for a symbol and produce signals.
@@ -534,6 +650,15 @@ class SignalEngine:
         # "both" is a shortcut for running both
         if modes == ["both"]:
             modes = ["malysian", "Moving_averages"]
+        if modes == ["all"]:
+            modes = sorted(StrategyRegistry.all().keys()) if isinstance(StrategyRegistry.all(), dict) else sorted([s.name for s in StrategyRegistry.all()])
+        if modes == ["smc"]:
+            all_modes = sorted(StrategyRegistry.all().keys()) if isinstance(StrategyRegistry.all(), dict) else sorted([s.name for s in StrategyRegistry.all()])
+            smc_core = {
+                "order_block", "fvg", "liquidity", "structure", "malysian",
+                "supply_demand", "order_flow", "poi",
+            }
+            modes = [m for m in all_modes if m in smc_core or m.startswith("ict_")]
 
         # The intelligence engines are keyed by timeframe only, so they hold
         # whichever symbol was analysed last. Prime them for this symbol before
@@ -561,62 +686,49 @@ class SignalEngine:
 
         all_signals: list[Signal] = list(reconfirmed)
         context = self._context_engine.get(symbol) if self._context_engine else None
+        if context is not None:
+            try:
+                context.ict_features = self._ict_features_for(symbol, closed_tf)
+            except Exception:
+                context.ict_features = getattr(context, "ict_features", {}) or {}
         self._last_strategy_reports[symbol] = []
-        for mode in modes:
-            # Registry lookup replaces the hardcoded if/elif dispatch (§20).
-            # Unknown modes are logged and skipped instead of crashing.
-            strategy_cls = StrategyRegistry.get(mode)
-            if strategy_cls is None:
-                logger.warning(
-                    "[SIGNAL] %s unknown strategy mode '%s' - skipped", symbol, mode
-                )
-                continue
-            # Run the strategy for status/reporting (feeds get_strategy_reports,
-            # UI §45 and strategy-agreement §21). Status must never break signal
-            # production, so failures are swallowed and logged.
-            # ponytail: status path re-runs the confluence/MTF analysis that the
-            # legacy builder below also runs - 2x in-memory compute per candle.
-            # The backtest engine passes skip_status=True to avoid this; live
-            # evaluation keeps it so the UI strategy panel (§45) stays populated.
-            if not skip_status:
+
+        if not skip_status:
+            for mode in modes:
+                strategy_cls = StrategyRegistry.get(mode)
+                if strategy_cls is None:
+                    continue
                 try:
-                    report = strategy_cls().evaluate(symbol, context, self, for_signals=False)
+                    strategy = self._make_strategy(strategy_cls)
+                    report = strategy.evaluate(symbol, context, self, for_signals=False)
                     self._last_strategy_reports[symbol].append(report)
                 except Exception as exc:  # noqa: BLE001 - status must never break signals
-                    logger.warning(
-                        "[SIGNAL] %s strategy '%s' status failed: %s", symbol, mode, exc
-                    )
-            # Signal creation runs on the mode's own engine.
-            if mode == "Moving_averages":
-                # MTF alignment needs 1H+ context, so skip on 1M/5M closes and
-                # avoid running the expensive MTF strategy on every low-TF
-                # candle.
-                if closed_tf in (60, 300):
-                    continue
-                all_signals.extend(
-                    self._evaluate_mode_signals(
-                        self._engine_for_mode(mode), mode, symbol
-                    )
-                )
-            elif mode.startswith("ict_"):
-                # ICT/SMC premium combo: emit via the generic combo builder.
-                if closed_tf not in (60, 300):
-                    all_signals.extend(
-                        self._evaluate_mode_signals(
-                            self._engine_for_mode(mode), mode, symbol
-                        )
-                    )
-            elif mode == "malysian":
-                # Malaysian SNR needs a 4H rejection and an aligned 15M
-                # breakout. On 1M/5M closes there is no new 15M/4H bar to
-                # evaluate, so the next 15M close re-evaluates it.
-                if closed_tf in (60, 300):
-                    continue
-                all_signals.extend(
-                    self._evaluate_mode_signals(
-                        self._engine_for_mode(mode), mode, symbol
-                    )
-                )
+                    logger.warning("[SIGNAL] %s strategy '%s' status failed: %s", symbol, mode, exc)
+
+        def _run_mode(mode: str):
+            strategy_cls = StrategyRegistry.get(mode)
+            if strategy_cls is None:
+                logger.warning("[SIGNAL] %s unknown strategy mode '%s' - skipped", symbol, mode)
+                return []
+            if closed_tf in (60, 300):
+                return []
+            try:
+                return self._evaluate_mode_signals(self._engine_for_mode(mode), mode, symbol)
+            except Exception as exc:  # noqa: BLE001 - one strategy must not kill others
+                logger.warning("[SIGNAL] %s strategy '%s' signal eval failed: %s", symbol, mode, exc)
+                return []
+
+        if len(modes) <= 1:
+            mode_results = [_run_mode(m) for m in modes]
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            max_workers = min(8, max(1, len(modes)))
+            with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                mode_results = list(pool.map(_run_mode, modes))
+
+        for signals in mode_results:
+            if signals:
+                all_signals.extend(signals)
 
         # Additive SMC confluence: structure bias + order blocks + FVGs.
         if closed_tf not in (60, 300) and self._structure and self._obs and self._fvgs:
@@ -648,7 +760,173 @@ class SignalEngine:
         # COMBINED signal (agreement). Merge into a single signal carrying
         # every source. Unlike the old behaviour (keep only the strongest),
         # ALL qualifying signals are returned.
-        return self._merge_combined(unique_signals)
+        combined = self._merge_combined(unique_signals) if merge_combined else unique_signals
+        if bid is not None and ask is not None:
+            combined = self._apply_live_gate(
+                combined,
+                symbol=symbol,
+                closed_tf=closed_tf,
+                now=now,
+                bar_close_time=bar_close_time,
+                emitted_time=emitted_time,
+                bid=bid,
+                ask=ask,
+                spread_pips=spread_pips,
+            )
+        return self._apply_meta_gate(combined, symbol, closed_tf)
+
+    @staticmethod
+    def _as_utc(value) -> datetime | None:
+        if value is None:
+            return None
+        if isinstance(value, (int, float)):
+            return datetime.fromtimestamp(float(value), tz=timezone.utc)
+        if isinstance(value, str):
+            try:
+                value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    def _closed_bar_time(self, symbol: str, closed_tf: int | None) -> datetime | None:
+        tf = int(closed_tf) if closed_tf else 900
+        try:
+            candles = self._cache.get(symbol, tf, 2) if self._cache else []
+        except Exception:
+            candles = []
+        if not candles:
+            return None
+        last = candles[-1]
+        close_time = self._as_utc(last.get("close_time"))
+        if close_time is not None:
+            return close_time
+        open_time = self._as_utc(last.get("open_time") or last.get("time"))
+        if open_time is None:
+            return None
+        return open_time + timedelta(seconds=tf)
+
+    def _apply_live_gate(
+        self,
+        signals: list[Signal],
+        *,
+        symbol: str,
+        closed_tf: int | None,
+        now: datetime | None,
+        bar_close_time: datetime | None,
+        emitted_time: datetime | None,
+        bid: float,
+        ask: float,
+        spread_pips: float | None,
+    ) -> list[Signal]:
+        now_utc = self._as_utc(now) or datetime.now(timezone.utc)
+        emitted_utc = self._as_utc(emitted_time) or now_utc
+        close_utc = (
+            self._as_utc(bar_close_time)
+            or self._closed_bar_time(symbol, closed_tf)
+            or now_utc
+        )
+        pip_size = _symbol_pip_size(symbol) or 0.0001
+        spread_pts = (
+            float(spread_pips) * pip_size
+            if spread_pips is not None
+            else float(ask) - float(bid)
+        )
+        upper = symbol.upper()
+        is_fx = not upper.startswith(("XAU", "NAS", "WTOIL", "US"))
+        max_spread_pips = float(os.environ.get("SIGNAL_MAX_SPREAD_PIPS", "2.0"))
+        max_slip_pips = float(os.environ.get("SIGNAL_MAX_SLIPPAGE_PIPS", "1.5"))
+        ttl = int(
+            os.environ.get("SIGNAL_TTL_SECONDS")
+            or max(60, min(2 * int(closed_tf or 900), 900))
+        )
+        max_spread_pts = float(os.environ["SIGNAL_MAX_SPREAD_PTS"]) if "SIGNAL_MAX_SPREAD_PTS" in os.environ else (
+            max_spread_pips * pip_size if is_fx else 0.80
+        )
+        max_slippage_pts = float(os.environ["SIGNAL_MAX_SLIPPAGE_PTS"]) if "SIGNAL_MAX_SLIPPAGE_PTS" in os.environ else (
+            max_slip_pips * pip_size if is_fx else 1.50
+        )
+
+        kept: list[Signal] = []
+        for sig in signals:
+            gate_input = GateSignal(
+                symbol=sig.symbol,
+                side="BUY" if sig.direction.upper() == "BUY" else "SELL",
+                entry_price=float(sig.entry),
+                stop_loss=float(sig.stop_loss),
+                take_profit=float(sig.take_profit),
+                bar_close_time=close_utc,
+                emitted_time=emitted_utc,
+                ttl_seconds=ttl,
+                max_slippage_pts=max_slippage_pts,
+                max_spread_pts=max_spread_pts,
+            )
+            res = evaluate_signal_gate(
+                gate_input,
+                now=now_utc,
+                current_bid=float(bid),
+                current_ask=float(ask),
+            )
+            sig.confidence_evidence["signal_gate"] = {
+                "action": res.action,
+                "reason": res.reason,
+                "age_seconds": res.age_seconds,
+                "drift_pts": res.drift_pts,
+                "pipeline_lag_seconds": res.pipeline_lag_seconds,
+                "spread_pts": res.spread_pts,
+                "bar_close_time": close_utc.isoformat(),
+                "emitted_time": emitted_utc.isoformat(),
+                "ttl_seconds": ttl,
+                "max_slippage_pts": max_slippage_pts,
+                "max_spread_pts": max_spread_pts,
+            }
+            if res.action == "DROP":
+                logger.info(
+                    "[SIGNAL] %s %s %s dropped by live gate: %s",
+                    symbol, sig.direction, sig.signal_id, res.reason,
+                )
+                continue
+            kept.append(sig)
+        return kept
+
+    def _apply_meta_gate(self, signals: list[Signal], symbol: str, closed_tf: int | None) -> list[Signal]:
+        if not signals:
+            return signals
+        if getattr(self, "_backtest_mode", False):
+            # A champion artifact is fitted on all available history; applying
+            # it during a replay would leak future outcomes into the backtest.
+            return signals
+        try:
+            from forex.research.meta_label import evaluate_live_meta_gate, latest_feature_row
+            tf = int(closed_tf) if closed_tf else 900
+            candles = self._cache.get(symbol, tf, 500) if self._cache else []
+            row = latest_feature_row(candles)
+            if row is None:
+                return signals
+            res = evaluate_live_meta_gate(symbol, tf, row)
+            if not res or not res.get("enabled"):
+                return signals
+            kept: list[Signal] = []
+            for sig in signals:
+                sig.confidence_evidence["meta_label"] = {
+                    "prob": res.get("prob"),
+                    "threshold": res.get("threshold"),
+                    "allow": bool(res.get("allow")),
+                    "artifact": res.get("artifact"),
+                }
+                if not res.get("allow", True):
+                    logger.info(
+                        "[SIGNAL] %s %s %s dropped by meta gate: p=%.3f < %.3f",
+                        symbol, sig.direction, sig.signal_id,
+                        float(res.get("prob") or 0.0), float(res.get("threshold") or 0.0),
+                    )
+                    continue
+                kept.append(sig)
+            return kept
+        except Exception as exc:  # noqa: BLE001 - fail open to deterministic rules
+            logger.debug("Meta gate skipped for %s: %s", symbol, exc)
+            return signals
 
     @staticmethod
     def _canonical_strategy_name(strategy_field: str) -> str:
@@ -662,26 +940,31 @@ class SignalEngine:
     def _engine_for_mode(self, mode: str) -> "SignalEngine":
         """Return the dedicated engine for ``mode``, created on first use.
 
-        Strategies share the candle cache, the lifecycle and the read-only
-        context engines, but never each other's timeframe-keyed sub-engines,
-        so one strategy cannot leave primed state behind for the next.
+        Each mode gets isolated sub-engines and lifecycle so strategies can run
+        in parallel without sharing mutable state.
         """
-        engine = self._mode_engines.get(mode)
-        if engine is None:
-            engine = SignalEngine(
-                self._cache,
-                scoring_weights=self._weights,
-                min_confidence=self._min_confidence,
-                min_rr=self._min_rr,
-                noise_floor=self._noise_floor,
-                volume_profile_engine=self._volume_profile,
-                context_engine=self._context_engine,
-                retest_engine=self._retest,
-                quality_gate=self._quality_gate,
-                lifecycle=self._lifecycle,
-            )
-            self._mode_engines[mode] = engine
-        return engine
+        with self._mode_engines_lock:
+            engine = self._mode_engines.get(mode)
+            if engine is None:
+                engine = SignalEngine(
+                    self._cache,
+                    scoring_weights=self._weights,
+                    min_confidence=self._min_confidence,
+                    min_rr=self._min_rr,
+                    noise_floor=self._noise_floor,
+                    volume_profile_engine=self._volume_profile,
+                    context_engine=self._context_engine,
+                    retest_engine=self._retest,
+                    quality_gate=self._quality_gate,
+                    lifecycle=self._lifecycle,
+                    strategy_params=self._strategy_params,
+                )
+                if getattr(self, "_backtest_mode", False):
+                    engine._backtest_mode = True
+                if getattr(self, "_strict_levels", False):
+                    engine._strict_levels = True
+                self._mode_engines[mode] = engine
+            return engine
 
     def _evaluate_mode_signals(
         self, engine: "SignalEngine", mode: str, symbol: str
@@ -691,10 +974,117 @@ class SignalEngine:
             engine._primed_for = None
             engine._prime_engines(symbol)
         if mode == "Moving_averages":
-            return engine._evaluate_mtf(symbol)
+            return self._with_strategy_metadata(engine._evaluate_mtf(symbol), mode)
         if mode == "malysian":
-            return engine._evaluate_snr(symbol)
-        return engine._evaluate_ict_strategy(symbol, mode)
+            return self._with_strategy_metadata(engine._evaluate_snr(symbol), mode)
+        if mode.startswith("ict_"):
+            signals = engine._evaluate_ict_strategy(symbol, mode)
+            if signals:
+                return self._with_strategy_metadata(signals, mode)
+        # Concept strategies (OB/FVG/liquidity/structure/order_flow/POI/supply_demand) need the
+        # main engine's market-state engines; mode engines are lightweight.
+        return self._with_strategy_metadata(
+            self._evaluate_report_strategy(symbol, mode), mode
+        )
+
+    def _evaluate_report_strategy(self, symbol: str, mode: str) -> list[Signal]:
+        """Emit a basic signal from a strategy report so every concept can participate."""
+        try:
+            strategy_cls = StrategyRegistry.get(mode)
+            if strategy_cls is None:
+                return []
+            context = self._context_engine.get(symbol) if self._context_engine else None
+            strategy = self._make_strategy(strategy_cls)
+            report = strategy.evaluate(symbol, context, self, for_signals=False)
+            if not report.applicable or report.direction not in ("BULLISH", "BEARISH"):
+                return []
+            candles = self._cache.get(symbol, 900) or self._cache.get(symbol, 300) or self._cache.get(symbol, 60)
+            if not candles:
+                return []
+            price = float(candles[-1]["close"])
+            atr = 0.0
+            try:
+                if self._volatility:
+                    vol = self._volatility.get_metrics(symbol)
+                    if vol is not None:
+                        atr = float(getattr(vol, "atr_14", 0.0) or 0.0)
+            except Exception:
+                atr = 0.0
+            if atr <= 0:
+                atr = sum(abs(float(c["high"]) - float(c["low"])) for c in candles[-14:]) / max(1, min(14, len(candles)))
+            if atr <= 0:
+                atr = price * 0.001
+            is_buy = report.direction == "BULLISH"
+            setup = report.candidate_setup or {}
+            if getattr(self, "_strict_levels", False):
+                explicit = {}
+                for key in ("entry", "stop_loss", "take_profit"):
+                    try:
+                        value = float((setup or {}).get(key) or 0.0)
+                    except (TypeError, ValueError):
+                        value = 0.0
+                    if value > 0.0:
+                        explicit[key] = value
+                missing = [k for k in ("entry", "stop_loss", "take_profit") if k not in explicit]
+                if missing:
+                    confidence = max(MIN_CONFIDENCE_HARD_FLOOR, min(100.0, float(report.confidence or 50.0)))
+                    return [Signal(
+                        signal_id=f"{symbol}-{mode}-{int(self._epoch(candles[-1].get('open_time', 0)) or 0)}",
+                        symbol=symbol,
+                        direction="BUY" if is_buy else "SELL",
+                        entry=0.0,
+                        stop_loss=0.0,
+                        take_profit=0.0,
+                        entry_zone_low=0.0,
+                        entry_zone_high=0.0,
+                        confidence_score=confidence,
+                        confidence_evidence={
+                            "source": "strategy_report", "mode": mode,
+                            "report": report.to_dict(), "strategy": strategy.metadata(),
+                            "no_levels": True, "levels_source": "NO_LEVELS",
+                            "levels_reason": f"missing explicit {', '.join(missing)}",
+                        },
+                        explanation=report.reason or f"{mode} active ({report.direction})",
+                        strategy=mode,
+                        timeframe="900",
+                        strength=Signal.classify_strength(confidence),
+                    )]
+            zone_low = float(setup.get("entry_zone_low", price - atr * 0.5))
+            zone_high = float(setup.get("entry_zone_high", price + atr * 0.5))
+            if zone_high < zone_low:
+                zone_low, zone_high = zone_high, zone_low
+            entry = float(setup.get("entry", (zone_low + zone_high) / 2.0))
+            if is_buy:
+                sl = float(setup.get("stop_loss", zone_low - atr * 0.5))
+                tp = float(setup.get("take_profit", entry + max(atr, abs(entry - sl)) * 2.0))
+            else:
+                sl = float(setup.get("stop_loss", zone_high + atr * 0.5))
+                tp = float(setup.get("take_profit", entry - max(atr, abs(entry - sl)) * 2.0))
+            risk = abs(entry - sl) or atr
+            rr = abs(tp - entry) / risk
+            confidence = float(report.confidence or 50.0)
+            confidence = max(MIN_CONFIDENCE_HARD_FLOOR, min(100.0, confidence))
+            sig = Signal(
+                signal_id=f"{symbol}-{mode}-{int(self._epoch(candles[-1].get('open_time', 0)) or 0)}",
+                symbol=symbol,
+                direction="BUY" if is_buy else "SELL",
+                entry=entry,
+                stop_loss=sl,
+                take_profit=tp,
+                entry_zone_low=zone_low,
+                entry_zone_high=zone_high,
+                confidence_score=confidence,
+                confidence_evidence={"source": "strategy_report", "mode": mode, "report": report.to_dict(), "strategy": strategy.metadata()},
+                explanation=report.reason or f"{mode} active ({report.direction})",
+                strategy=mode,
+                timeframe="900",
+                risk_reward_ratio=rr,
+                strength=Signal.classify_strength(confidence),
+            )
+            return [sig]
+        except Exception as exc:
+            logger.debug("[SIGNAL] report strategy %s failed for %s: %s", mode, symbol, exc)
+            return []
 
     def _merge_combined(self, signals: list[Signal]) -> list[Signal]:
         """Merge same symbol+direction signals into one combined attribution."""
@@ -777,8 +1167,8 @@ class SignalEngine:
 
     def _evaluate_mtf(self, symbol: str) -> list[Signal]:
         """Run MultiTimeframeStrategy and produce a Signal - same validation as confluence."""
-        from forex.mtf_strategy import MultiTimeframeStrategy
-        mtf = MultiTimeframeStrategy(self._context_engine)
+        from forex.trading.mtf_strategy import MultiTimeframeStrategy
+        mtf = MultiTimeframeStrategy(self._context_engine, **self._mtf_params())
         direction, confidence, breakdown = mtf.check_market_alignment_with_score(symbol)
         if direction in ("HOLD", None):
             return []
@@ -947,7 +1337,9 @@ class SignalEngine:
         rr = abs(tp - entry) / risk if risk > 0 else 0
         return (entry, sl, tp, rr)
 
-    def _analyze_mtf(self, symbol: str, for_signals: bool = False) -> StrategyReport:
+    def _analyze_mtf(
+        self, symbol: str, for_signals: bool = False, params: Optional[dict] = None
+    ) -> StrategyReport:
         """Status-only report for the Moving_averages (MTF SMA) strategy."""
         active = self._context_engine is not None
         if not active:
@@ -956,8 +1348,8 @@ class SignalEngine:
                 direction="NEUTRAL",
                 reason="no market context engine wired (MTF needs shared context)",
             )
-        from forex.mtf_strategy import MultiTimeframeStrategy
-        mtf = MultiTimeframeStrategy(self._context_engine)
+        from forex.trading.mtf_strategy import MultiTimeframeStrategy
+        mtf = MultiTimeframeStrategy(self._context_engine, **self._mtf_params(params))
         direction, confidence, breakdown = mtf.check_market_alignment_with_score(symbol)
 
         preconditions = [
@@ -1206,6 +1598,8 @@ class SignalEngine:
                     draft.evidence["confluence_required"] = _need
 
                     def _write_card() -> None:
+                        if getattr(self, "_backtest_mode", False):
+                            return  # replays must never write live cards or mail
                         try:
                             from forex.analysis.tp_ladder import build_tp_ladder
                             draft.evidence["tp_ladder"] = build_tp_ladder(
@@ -1214,7 +1608,7 @@ class SignalEngine:
                             )
                             if draft.entry_time is not None:
                                 draft.evidence["expiry_time"] = (
-                                    float(draft.entry_time) + SNR_STALE_BARS * M15_TF_SECONDS
+                                    float(draft.entry_time) + _snr_param("SNR_STALE_BARS", SNR_STALE_BARS) * M15_TF_SECONDS
                                 )
                             draft.evidence["signal_log"] = str(_log_signal(
                                 symbol, draft, _qrep, _score, _breakdown, _need, _sess, _htf,
@@ -1471,7 +1865,7 @@ class SignalEngine:
         # ponytail: scan only the most recent SNR_LEVEL_SCAN candles. The cache
         # holds 500; scanning all of it per analyzer per bar was the top backtest
         # hotspot. A level older than this can't yield a fresh, live-edge setup.
-        start_i = max(0, len(candles) - 1 - SNR_LEVEL_SCAN)
+        start_i = max(0, len(candles) - 1 - _snr_param("SNR_LEVEL_SCAN", SNR_LEVEL_SCAN))
         for i in range(len(candles) - 2, start_i - 1, -1):
             c0, c1 = candles[i], candles[i + 1]
             c0_bearish = float(c0["close"]) < float(c0["open"])
@@ -1557,7 +1951,7 @@ class SignalEngine:
             if i < 0 or i >= len(candles):
                 continue
             lv = cls._snr_line_value(level, candles[i])
-            if _touched(candles[i], lv, abs(lv) * SNR_TOUCH_PCT):
+            if _touched(candles[i], lv, abs(lv) * _snr_param("SNR_TOUCH_PCT", SNR_TOUCH_PCT)):
                 return False
         return True
 
@@ -1584,7 +1978,7 @@ class SignalEngine:
         fresh = True
         for i in range(level["index"] + 1, end + 1):
             lv = cls._snr_line_value(level, candles[i])
-            tol = abs(lv) * SNR_TOUCH_PCT
+            tol = abs(lv) * _snr_param("SNR_TOUCH_PCT", SNR_TOUCH_PCT)
             c = candles[i]
             if is_support:
                 wick_broken = float(c["low"]) < lv - tol
@@ -1617,7 +2011,7 @@ class SignalEngine:
             if i < 0 or i >= len(candles):
                 continue
             lv = cls._snr_line_value(level, candles[i])
-            tol = abs(lv) * SNR_TOUCH_PCT
+            tol = abs(lv) * _snr_param("SNR_TOUCH_PCT", SNR_TOUCH_PCT)
             if is_support:
                 if float(candles[i]["low"]) > lv + tol:
                     continue
@@ -1697,13 +2091,13 @@ class SignalEngine:
         last = len(candles) - 1
         live = [
             lv for lv in cls._snr_levels(candles, kind, max_levels=max_levels)
-            if lv["index"] + SNR_REJECTION_OFFSET <= last
-            and lv["index"] + SNR_REJECTION_OFFSET >= last - SNR_H4_RECENT_BARS + 1
+            if lv["index"] + _snr_param("SNR_REJECTION_OFFSET", SNR_REJECTION_OFFSET) <= last
+            and lv["index"] + _snr_param("SNR_REJECTION_OFFSET", SNR_REJECTION_OFFSET) >= last - _snr_param("SNR_H4_RECENT_BARS", SNR_H4_RECENT_BARS) + 1
         ]
         if not live:
             return None
         for lv in reversed(live):
-            if cls._snr_freshness(candles, lv, lv["index"] + SNR_REJECTION_OFFSET):
+            if cls._snr_freshness(candles, lv, lv["index"] + _snr_param("SNR_REJECTION_OFFSET", SNR_REJECTION_OFFSET)):
                 return lv
         return live[-1]
 
@@ -1873,7 +2267,7 @@ class SignalEngine:
             return None
         level = dict(hit[3])
         level["level_price"] = hit[1]
-        tp = entry + risk * SNR_MAX_RR if direction == "BUY" else entry - risk * SNR_MAX_RR
+        tp = entry + risk * _snr_param("SNR_MAX_RR", SNR_MAX_RR) if direction == "BUY" else entry - risk * _snr_param("SNR_MAX_RR", SNR_MAX_RR)
         return tp, "level", level
 
     @classmethod
@@ -1934,7 +2328,7 @@ class SignalEngine:
             if detect_engulfing(m15, i) != want:
                 continue
             lv = cls._snr_line_value(level, c)
-            tol = abs(lv) * SNR_TOUCH_PCT
+            tol = abs(lv) * _snr_param("SNR_TOUCH_PCT", SNR_TOUCH_PCT)
             # The engulfing must sit AT the HTF level, not somewhere unrelated.
             if not (float(c["low"]) <= lv + tol and float(c["high"]) >= lv - tol):
                 continue
@@ -1942,7 +2336,7 @@ class SignalEngine:
                                "high": float(c["high"])})
             # Only the freshest handful can be live; older ones are stale by
             # construction and would just cost time.
-            if len(candidates) >= SNR_LTF_ZONE_SEARCH:
+            if len(candidates) >= _snr_param("SNR_LTF_ZONE_SEARCH", SNR_LTF_ZONE_SEARCH):
                 break
 
         for cand in candidates:  # newest first
@@ -2020,12 +2414,12 @@ class SignalEngine:
 
         if not level or not candles or direction.upper() not in ("BUY", "SELL"):
             return None
-        idx = level["index"] + SNR_REJECTION_OFFSET
+        idx = level["index"] + _snr_param("SNR_REJECTION_OFFSET", SNR_REJECTION_OFFSET)
         if idx >= len(candles):
             return None
         c = candles[idx]
         price = cls._snr_line_value(level, c)
-        tol = price * SNR_TOUCH_PCT
+        tol = price * _snr_param("SNR_TOUCH_PCT", SNR_TOUCH_PCT)
         if direction.upper() == "BUY":
             # Wick must touch the support trendline (within tolerance) and the
             # close must be ABOVE the line value at this candle's time.
@@ -2033,7 +2427,7 @@ class SignalEngine:
                 return None
             if not float(c["close"]) > price:
                 return None
-            clean = float(c["close"]) > price * (1 + SNR_CLEAN_PCT)
+            clean = float(c["close"]) > price * (1 + _snr_param("SNR_CLEAN_PCT", SNR_CLEAN_PCT))
         else:
             # Wick must touch the resistance trendline and the close must be
             # BELOW the line value at this candle's time.
@@ -2041,7 +2435,7 @@ class SignalEngine:
                 return None
             if not float(c["close"]) < price:
                 return None
-            clean = float(c["close"]) < price * (1 - SNR_CLEAN_PCT)
+            clean = float(c["close"]) < price * (1 - _snr_param("SNR_CLEAN_PCT", SNR_CLEAN_PCT))
         rule3_ok, rule3_pending = cls._snr_rule3(candles, level, idx, direction.upper())
         return {
             "direction": direction.upper(),
@@ -2074,7 +2468,7 @@ class SignalEngine:
         """
         if not level or not candles or direction.upper() not in ("BUY", "SELL"):
             return None
-        idx = level["index"] + SNR_BOOK_VALIDATION_OFFSET
+        idx = level["index"] + _snr_param("SNR_BOOK_VALIDATION_OFFSET", SNR_BOOK_VALIDATION_OFFSET)
         if idx < 0 or idx >= len(candles):
             return None
         c = candles[idx]
@@ -2086,11 +2480,11 @@ class SignalEngine:
         if direction.upper() == "BUY":
             if not (low <= price and close > price):
                 return None
-            clean = close > price * (1 + SNR_CLEAN_PCT)
+            clean = close > price * (1 + _snr_param("SNR_CLEAN_PCT", SNR_CLEAN_PCT))
         else:
             if not (high >= price and close < price):
                 return None
-            clean = close < price * (1 - SNR_CLEAN_PCT)
+            clean = close < price * (1 - _snr_param("SNR_CLEAN_PCT", SNR_CLEAN_PCT))
         if not cls._snr_miss(candles, level, direction.upper(), idx):
             return None
         return {
@@ -2131,14 +2525,14 @@ class SignalEngine:
             idx = hit["candle_index"]
             # Live edge only: the validation must sit in the recent 4H window,
             # mirroring the core flow's recency guard.
-            if idx < len(h4) - SNR_H4_RECENT_BARS:
+            if idx < len(h4) - _snr_param("SNR_H4_RECENT_BARS", SNR_H4_RECENT_BARS):
                 continue
             bump_funnel(symbol, "rejections_found")
             c = h4[idx]
             entry = float(c["close"])
             wick = float(c["low"]) if direction == "BUY" else float(c["high"])
             pip = 0.01 if entry > 50 else 0.0001
-            floor = SNR_MIN_STOP_PIPS * pip
+            floor = _snr_param("SNR_MIN_STOP_PIPS", SNR_MIN_STOP_PIPS) * pip
             if direction == "BUY":
                 sl = min(wick, entry - floor)
                 if sl >= entry:
@@ -2162,7 +2556,7 @@ class SignalEngine:
                 (nxt or {}).get("open_time") or c.get("close_time")
             )
             confidence = round(
-                min(100.0, MALAYSIAN_CONF_BASE
+                min(100.0, _snr_param("MALAYSIAN_CONF_BASE", MALAYSIAN_CONF_BASE)
                     + (MALAYSIAN_CONF_CLEAN if hit["clean"] else 0.0)), 1,
             )
             draft = SignalDraft(direction=direction, entry=entry,
@@ -2179,13 +2573,13 @@ class SignalEngine:
             draft.evidence = {
                 "analyzer": "snr",
                 "snr_book_step12": 1.0,
-                "snr_level_support": MALAYSIAN_CONF_BASE,
+                "snr_level_support": _snr_param("MALAYSIAN_CONF_BASE", MALAYSIAN_CONF_BASE),
                 "snr_rejection_clean": MALAYSIAN_CONF_CLEAN if hit["clean"] else 0.0,
                 "snr_breakout_body": 0.0,
                 "snr_risk_reward": draft.risk_reward,
                 "snr_validated": 1.0,
-                "snr_fresh": SNR_WEIGHT_FRESH,
-                "snr_validation": SNR_WEIGHT_ENGULFING,
+                "snr_fresh": _snr_param("SNR_WEIGHT_FRESH", SNR_WEIGHT_FRESH),
+                "snr_validation": _snr_param("SNR_WEIGHT_ENGULFING", SNR_WEIGHT_ENGULFING),
                 "snr_tp_source": "risk_multiple",
                 "snr_tp_r": draft.risk_reward,
                 "snr_level": hit["price"],
@@ -2234,7 +2628,7 @@ class SignalEngine:
                 # change) so reviewers/consumers know the TP is a floor, and
                 # the 1R-partial + breakeven is what protects the trade.
                 cap_dist = abs(entry - structural["price"])
-                if cap_dist < abs(entry - sl) * SNR_MIN_RR:
+                if cap_dist < abs(entry - sl) * _snr_param("SNR_MIN_RR", SNR_MIN_RR):
                     draft.evidence["thin_structure"] = True
             # Add quantitative TP evidence
             if tp_evidence:
@@ -2353,7 +2747,7 @@ class SignalEngine:
             return None
         # The fill must happen at the live edge - an entry too far back is a
         # stale price the market no longer trades at.
-        if entry_index < len(m15) - SNR_BREAKOUT_MAX_AGE:
+        if entry_index < len(m15) - _snr_param("SNR_BREAKOUT_MAX_AGE", SNR_BREAKOUT_MAX_AGE):
             return None
         # Entry: the confirmation candle closes → fill at the OPEN of the next
         # 15M bar (book: enter immediately as the bar completes, not mid-bar).
@@ -2406,7 +2800,7 @@ class SignalEngine:
             return None
         tp, tp_source, tp_level = tp_result
 
-        confidence = MALAYSIAN_CONF_BASE
+        confidence = _snr_param("MALAYSIAN_CONF_BASE", MALAYSIAN_CONF_BASE)
         if rej.get("clean"):
             confidence += MALAYSIAN_CONF_CLEAN
         # Body strength of the M15 CONFIRMATION candle - the same "big body"
@@ -2431,15 +2825,15 @@ class SignalEngine:
         validation = rej.get("validation")
         draft.evidence = {
             "analyzer": "snr",
-            "snr_level_support": MALAYSIAN_CONF_BASE,
+            "snr_level_support": _snr_param("MALAYSIAN_CONF_BASE", MALAYSIAN_CONF_BASE),
             "snr_rejection_clean": MALAYSIAN_CONF_CLEAN if rej.get("clean") else 0.0,
             "snr_breakout_body": body_bonus,
             "snr_risk_reward": draft.risk_reward,
             "snr_validated": 1.0 if validated else 0.0,
             # Book rules 2/3 - float weights the contradiction engine sums.
-            "snr_fresh": SNR_WEIGHT_FRESH if fresh else 0.0,
-            "snr_validation": (SNR_WEIGHT_ENGULFING if validation == "engulfing"
-                               else SNR_WEIGHT_PIN_BAR if validation == "pin_bar" else 0.0),
+            "snr_fresh": _snr_param("SNR_WEIGHT_FRESH", SNR_WEIGHT_FRESH) if fresh else 0.0,
+            "snr_validation": (_snr_param("SNR_WEIGHT_ENGULFING", SNR_WEIGHT_ENGULFING) if validation == "engulfing"
+                               else _snr_param("SNR_WEIGHT_PIN_BAR", SNR_WEIGHT_PIN_BAR) if validation == "pin_bar" else 0.0),
             # Book rule 1 - where the target came from.  String keys are ignored
             # by the contradiction engine; the float carries the size.
             "snr_tp_source": tp_source,
@@ -2579,7 +2973,7 @@ class SignalEngine:
 
     @staticmethod
     def _snr_stale(
-        entry_time: "Optional[float]", m15: list[dict], max_bars: int = SNR_STALE_BARS,
+        entry_time: "Optional[float]", m15: list[dict], max_bars: Optional[int] = None,
     ) -> bool:
         """
         True when the entry candle is too old to still be tradeable.
@@ -2589,6 +2983,8 @@ class SignalEngine:
         15M close.  Mirrors the SNR rejection guard: at most ``max_bars`` 15M
         candles (~4h) may sit between the fill and the last closed bar.
         """
+        if max_bars is None:
+            max_bars = _snr_param("SNR_STALE_BARS", SNR_STALE_BARS)
         if entry_time is None or not m15:
             return True
         last = SignalEngine._epoch(m15[-1].get("open_time"))
@@ -2673,7 +3069,7 @@ class SignalEngine:
         entry = float(m15[retest_i + 1]["open"])  # fill at next bar's open when retest closes
         # Book stop: structural swing low/high, not the retest wick (which was
         # sub-pip and inside M15 noise).
-        sl = self._structural_stop(m15, direction, entry, retest_i + 1, min_pips=SNR_MIN_STOP_PIPS)
+        sl = self._structural_stop(m15, direction, entry, retest_i + 1, min_pips=_snr_param("SNR_MIN_STOP_PIPS", SNR_MIN_STOP_PIPS))
         if sl is None:
             bump_funnel(symbol, "engulfing_no_stop")
             return None
@@ -2700,7 +3096,7 @@ class SignalEngine:
         body_bonus = MALAYSIAN_CONF_BREAKOUT_BODY if body_fraction > 0.5 else 0.0
 
         draft = SignalDraft(direction=direction, entry=entry, stop_loss=sl, take_profit=tp)
-        draft.confidence = round(min(100.0, MALAYSIAN_CONF_BASE + body_bonus), 1)
+        draft.confidence = round(min(100.0, _snr_param("MALAYSIAN_CONF_BASE", MALAYSIAN_CONF_BASE) + body_bonus), 1)
         draft.risk_reward = round(abs(tp - entry) / risk, 2)
         draft.entry_time = float(entry_time)
         draft.evidence = {
@@ -2779,8 +3175,8 @@ class SignalEngine:
             # fraction of a pip from entry (we measured 0.6–1.0 pips on
             # EURUSD) - below spread, so the stop is taken on noise and the win
             # is illusory.  Widen to at least SNR_MIN_STOP_PIPS.
-            if abs(entry - sl) < abs(entry) * SNR_MIN_STOP_PIPS * 1e-4:
-                adj = abs(entry) * SNR_MIN_STOP_PIPS * 1e-4
+            if abs(entry - sl) < abs(entry) * _snr_param("SNR_MIN_STOP_PIPS", SNR_MIN_STOP_PIPS) * 1e-4:
+                adj = abs(entry) * _snr_param("SNR_MIN_STOP_PIPS", SNR_MIN_STOP_PIPS) * 1e-4
                 sl = entry - adj if hit["direction"] == "buy" else entry + adj
             risk = abs(entry - sl)
             if risk <= 0:
@@ -2805,10 +3201,10 @@ class SignalEngine:
             # beyond the line, not just barely on the right side of it.
             lv = float(hit["line_value"])
             touch_close = float(m15[touch_index]["close"])
-            clean = (touch_close > lv * (1 + SNR_CLEAN_PCT) if line["kind"] == "support"
-                     else touch_close < lv * (1 - SNR_CLEAN_PCT))
+            clean = (touch_close > lv * (1 + _snr_param("SNR_CLEAN_PCT", SNR_CLEAN_PCT)) if line["kind"] == "support"
+                     else touch_close < lv * (1 - _snr_param("SNR_CLEAN_PCT", SNR_CLEAN_PCT)))
             confidence = round(
-                min(100.0, MALAYSIAN_CONF_BASE + (MALAYSIAN_CONF_CLEAN if clean else 0.0)), 1
+                min(100.0, _snr_param("MALAYSIAN_CONF_BASE", MALAYSIAN_CONF_BASE) + (MALAYSIAN_CONF_CLEAN if clean else 0.0)), 1
             )
             draft = SignalDraft(direction=direction, entry=entry, stop_loss=sl, take_profit=tp)
             draft.confidence = confidence
@@ -2868,7 +3264,7 @@ class SignalEngine:
         broke_at: Optional[int] = None
         for i in range(level["index"] + 1, len(m15) - 1):
             lv = self._snr_line_value(level, m15[i])
-            tol = abs(lv) * SNR_TOUCH_PCT
+            tol = abs(lv) * _snr_param("SNR_TOUCH_PCT", SNR_TOUCH_PCT)
             close = float(m15[i]["close"])
             if broke_at is None:
                 # The decisive BODY break is the flip.
@@ -2882,7 +3278,7 @@ class SignalEngine:
             # A tradeable retest is happening at the LIVE EDGE - only accept one
             # within SNR_RETEST_MAX_AGE candles of the current bar, otherwise the
             # entry is a stale price the market no longer trades at.
-            if i < len(m15) - 1 - SNR_RETEST_MAX_AGE:
+            if i < len(m15) - 1 - _snr_param("SNR_RETEST_MAX_AGE", SNR_RETEST_MAX_AGE):
                 break
             if to_support:
                 if float(m15[i]["low"]) <= lv + tol and close > lv:
@@ -2911,7 +3307,7 @@ class SignalEngine:
                 ri = int(hit["retest_index"])
                 entry = float(m15[ri + 1]["open"])  # fill at next bar's open when retest closes
                 # Book stop: structural swing low/high, not the retest wick.
-                sl = self._structural_stop(m15, direction, entry, ri + 1, min_pips=SNR_MIN_STOP_PIPS)
+                sl = self._structural_stop(m15, direction, entry, ri + 1, min_pips=_snr_param("SNR_MIN_STOP_PIPS", SNR_MIN_STOP_PIPS))
                 if sl is None:
                     continue
                 risk = abs(entry - sl)
@@ -2926,11 +3322,11 @@ class SignalEngine:
                     continue
                 tp, tp_source, tp_level = tp_result
                 lv = float(hit["line_value"])
-                tol = abs(lv) * SNR_TOUCH_PCT
+                tol = abs(lv) * _snr_param("SNR_TOUCH_PCT", SNR_TOUCH_PCT)
                 rclose = float(m15[ri]["close"])
                 clean = (rclose > lv + tol) if direction == "BUY" else (rclose < lv - tol)
                 confidence = round(
-                    min(100.0, MALAYSIAN_CONF_BASE + (MALAYSIAN_CONF_CLEAN if clean else 0.0)), 1
+                    min(100.0, _snr_param("MALAYSIAN_CONF_BASE", MALAYSIAN_CONF_BASE) + (MALAYSIAN_CONF_CLEAN if clean else 0.0)), 1
                 )
                 draft = SignalDraft(direction=direction, entry=entry,
                                     stop_loss=sl, take_profit=tp)
@@ -3025,7 +3421,7 @@ class SignalEngine:
                 continue
             pi = int(peak["index"])
             pv = float(peak["price"])
-            tol = abs(pv) * SNR_TOUCH_PCT
+            tol = abs(pv) * _snr_param("SNR_TOUCH_PCT", SNR_TOUCH_PCT)
             # Retest at the LIVE EDGE: search BACKWARD from the current bar for
             # the most recent retest of the QML peak, and require it to be recent
             # (SNR_RETEST_MAX_AGE).  Searching forward from the peak found the
@@ -3034,7 +3430,7 @@ class SignalEngine:
             # retest must be happening NOW.
             ri = None
             for j in range(len(m15) - 2, pi, -1):
-                if j < len(m15) - 1 - SNR_RETEST_MAX_AGE:
+                if j < len(m15) - 1 - _snr_param("SNR_RETEST_MAX_AGE", SNR_RETEST_MAX_AGE):
                     break
                 if direction == "SELL":
                     if float(m15[j]["high"]) >= pv - tol and float(m15[j]["close"]) < pv:
@@ -3049,7 +3445,7 @@ class SignalEngine:
             bump_funnel(symbol, "qml_peaks_found")
             entry = float(m15[ri + 1]["open"])  # fill at next bar's open when retest closes
             # Book stop: structural swing low/high, not the retest wick.
-            sl = self._structural_stop(m15, direction, entry, ri + 1, min_pips=SNR_MIN_STOP_PIPS)
+            sl = self._structural_stop(m15, direction, entry, ri + 1, min_pips=_snr_param("SNR_MIN_STOP_PIPS", SNR_MIN_STOP_PIPS))
             if sl is None:
                 continue
             risk = abs(entry - sl)
@@ -3063,7 +3459,7 @@ class SignalEngine:
             if tp_result is None:
                 continue
             tp, tp_source, tp_level = tp_result
-            confidence = round(min(100.0, MALAYSIAN_CONF_BASE), 1)
+            confidence = round(min(100.0, _snr_param("MALAYSIAN_CONF_BASE", MALAYSIAN_CONF_BASE)), 1)
             draft = SignalDraft(direction=direction, entry=entry,
                                 stop_loss=sl, take_profit=tp)
             draft.confidence = confidence
@@ -3123,7 +3519,7 @@ class SignalEngine:
         """
         side = "bullish" if draft.direction == "BUY" else "bearish"
         h1 = self._module_candles(self._cache.get(symbol, H1_TF_SECONDS))
-        h1_dir = tf_direction(h1, SNR_TREND_H1_LOOKBACK) if h1 and len(h1) >= 2 else "sideways"
+        h1_dir = tf_direction(h1, _snr_param("SNR_TREND_H1_LOOKBACK", SNR_TREND_H1_LOOKBACK)) if h1 and len(h1) >= 2 else "sideways"
 
         if h1_dir == "sideways":
             trend_class = "neutral"
@@ -3151,7 +3547,7 @@ class SignalEngine:
     def _marriage_trend_class(self, symbol: str, direction: str) -> str:
         """``normal`` when direction agrees with the H1 storyline, else counter/neutral."""
         h1 = self._module_candles(self._cache.get(symbol, H1_TF_SECONDS))
-        h1_dir = tf_direction(h1, SNR_TREND_H1_LOOKBACK) if h1 and len(h1) >= 2 else "sideways"
+        h1_dir = tf_direction(h1, _snr_param("SNR_TREND_H1_LOOKBACK", SNR_TREND_H1_LOOKBACK)) if h1 and len(h1) >= 2 else "sideways"
         side = "bullish" if direction == "BUY" else "bearish"
         if h1_dir == "sideways":
             return "neutral"
@@ -3232,7 +3628,7 @@ class SignalEngine:
         convergence giving the same direction"; the caller requires >= 2.
         """
         points: list[str] = []
-        tol = abs(price) * SNR_TOUCH_PCT
+        tol = abs(price) * _snr_param("SNR_TOUCH_PCT", SNR_TOUCH_PCT)
         probe = {"open_time": probe_t}
         kind = "support" if direction == "BUY" else "resistance"
 
@@ -3363,7 +3759,7 @@ class SignalEngine:
         analyzer = str((draft.evidence or {}).get("analyzer", "snr"))
         strategy = self._RR_STRATEGY_BY_ANALYZER.get(analyzer, StrategyType.PULLBACK)
         # Confidence (50 base + quality bonuses) -> 0–1 strength.
-        strength = max(0.0, min(1.0, (float(draft.confidence) - MALAYSIAN_CONF_BASE) / 50.0))
+        strength = max(0.0, min(1.0, (float(draft.confidence) - _snr_param("MALAYSIAN_CONF_BASE", MALAYSIAN_CONF_BASE)) / 50.0))
 
         # Compute structural RR cap from the TP level (fresh SNR or structural swing)
         level = (draft.evidence or {}).get("snr_tp_level") or {}
@@ -3384,13 +3780,13 @@ class SignalEngine:
             historical_wr=None,       # no live history -> skip break-even gate
             structural_rr=structural_rr,  # cap dynamic RR at structural capacity
         )
-        rr = rr_calc.final_rr if rr_calc.accepted else SNR_MIN_RR
-        rr = max(SNR_MIN_RR, min(SNR_MAX_RR, rr))  # realistic 1.5–3.0 band
+        rr = rr_calc.final_rr if rr_calc.accepted else _snr_param("SNR_MIN_RR", SNR_MIN_RR)
+        rr = max(_snr_param("SNR_MIN_RR", SNR_MIN_RR), min(_snr_param("SNR_MAX_RR", SNR_MAX_RR), rr))  # realistic 1.5–3.0 band
         is_buy = draft.direction == "BUY"
         tp = draft.entry + risk * rr if is_buy else draft.entry - risk * rr
         # The RRService already capped at structural_rr, but apply the level_price
         # cap again as a safety net (in case structural_rr was None but level exists).
-        min_reward = risk * SNR_MIN_RR
+        min_reward = risk * _snr_param("SNR_MIN_RR", SNR_MIN_RR)
         if isinstance(cap_price, (int, float)):
             cap_dist = (float(cap_price) - draft.entry) if is_buy else (draft.entry - float(cap_price))
             if cap_dist >= min_reward:  # cap is a real, tradeable target
@@ -3579,7 +3975,18 @@ class SignalEngine:
             out.append(d)
         return out
 
-    def _analyze_snr(self, symbol: str, for_signals: bool = False) -> StrategyReport:
+    def _analyze_snr(
+        self, symbol: str, for_signals: bool = False, params: Optional[dict] = None
+    ) -> StrategyReport:
+        if params is None:
+            params = (getattr(self, "_strategy_params", None) or {}).get("malysian") or {}
+        token = _SNR_PARAM_OVERRIDES.set(copy.deepcopy(dict(params)))
+        try:
+            return self._analyze_snr_impl(symbol, for_signals=for_signals)
+        finally:
+            _SNR_PARAM_OVERRIDES.reset(token)
+
+    def _analyze_snr_impl(self, symbol: str, for_signals: bool = False) -> StrategyReport:
         """
         Status report for the malysian (Malaysian SNR) strategy.
 
@@ -3754,7 +4161,16 @@ class SignalEngine:
             retired += 1
         return retired
 
-    def _evaluate_snr(self, symbol: str) -> list[Signal]:
+    def _evaluate_snr(self, symbol: str, params: Optional[dict] = None) -> list[Signal]:
+        if params is None:
+            params = (getattr(self, "_strategy_params", None) or {}).get("malysian") or {}
+        token = _SNR_PARAM_OVERRIDES.set(copy.deepcopy(dict(params)))
+        try:
+            return self._evaluate_snr_impl(symbol)
+        finally:
+            _SNR_PARAM_OVERRIDES.reset(token)
+
+    def _evaluate_snr_impl(self, symbol: str) -> list[Signal]:
         """
         Malaysian SNR family - emit an INDEPENDENT Signal for every analyzer whose
         setup survives the gates.
@@ -3890,6 +4306,8 @@ class SignalEngine:
             # shipped the same signal repeatedly (observed: US500 SELL mailed at
             # 17:48 and 18:03 UTC, identical entry/SL/TP).
             def _write_card() -> None:
+                if getattr(self, "_backtest_mode", False):
+                    return  # replays must never write live cards or mail
                 try:
                     # One card carries every take-profit rung, so the same setup
                     # is never mailed once per target.  The ladder is pure
@@ -3904,7 +4322,7 @@ class SignalEngine:
                         draft.evidence["expiry_time"] = float(draft.entry_time) + (
                             H4_TF_SECONDS
                             if (draft.evidence or {}).get("entry_kind") == "book_step12"
-                            else SNR_STALE_BARS * M15_TF_SECONDS
+                            else _snr_param("SNR_STALE_BARS", SNR_STALE_BARS) * M15_TF_SECONDS
                         )
                     draft.evidence["signal_log"] = str(_log_signal(
                         symbol, draft, _qrep, _score, _breakdown, _need,
@@ -4028,7 +4446,7 @@ class SignalEngine:
             strategy_cls = StrategyRegistry.get(mode)
             if strategy_cls is None:
                 return signals
-            strategy = strategy_cls()
+            strategy = self._make_strategy(strategy_cls)
             records = strategy._records(symbol, self)
             if not records:
                 return signals
@@ -4051,6 +4469,33 @@ class SignalEngine:
                 payload = ict_payload_of(rec)
                 levels = ict_levels_of(rec)
                 zone_low, zone_high = ict_zones_of(rec)
+                confidence = ict_confidence_of(rec)
+
+                if getattr(self, "_strict_levels", False):
+                    missing = [k for k in ("entry", "stop", "target") if not levels.get(k)]
+                    if missing:
+                        signals.append(Signal(
+                            signal_id=f"{symbol}-{mode}-{int(self._epoch(candles[-1].get('open_time', 0)) or 0)}",
+                            symbol=symbol,
+                            direction="BUY" if is_buy else "SELL",
+                            entry=0.0,
+                            stop_loss=0.0,
+                            take_profit=0.0,
+                            entry_zone_low=0.0,
+                            entry_zone_high=0.0,
+                            confidence_score=confidence,
+                            confidence_evidence={
+                                "combo": mode, "payload": payload,
+                                "strategy": strategy.metadata(),
+                                "no_levels": True, "levels_source": "NO_LEVELS",
+                                "levels_reason": f"record missing explicit {', '.join(missing)}",
+                            },
+                            explanation=f"{mode} active ({direction})",
+                            strategy=mode,
+                            timeframe=str(strategy.tf_seconds),
+                            strength=Signal.classify_strength(confidence),
+                        ))
+                        continue
 
                 if "entry" in levels and "stop" in levels:
                     entry, sl = levels["entry"], levels["stop"]
@@ -4066,7 +4511,6 @@ class SignalEngine:
                     entry + risk * 2.0 if is_buy else entry - risk * 2.0
                 )
                 rr = abs(tp - entry) / risk
-                confidence = ict_confidence_of(rec)
                 signal = Signal(
                     signal_id=f"{symbol}-{mode}-{int(self._epoch(candles[-1].get('open_time', 0)) or 0)}",
                     symbol=symbol,
@@ -4077,7 +4521,7 @@ class SignalEngine:
                     entry_zone_low=zone_low if zone_high > zone_low else entry - atr * 0.5,
                     entry_zone_high=zone_high if zone_high > zone_low else entry + atr * 0.5,
                     confidence_score=confidence,
-                    confidence_evidence={"combo": mode, "payload": payload},
+                    confidence_evidence={"combo": mode, "payload": payload, "strategy": strategy.metadata()},
                     explanation=f"{mode} active ({direction})",
                     strategy=mode,
                     timeframe=str(strategy.tf_seconds),
@@ -4488,7 +4932,8 @@ class SignalEngine:
         reports: list[StrategyReport] = []
         for strategy_cls in StrategyRegistry.all():
             try:
-                reports.append(strategy_cls().evaluate(symbol, context, self, for_signals=True))
+                strategy = self._make_strategy(strategy_cls)
+                reports.append(strategy.evaluate(symbol, context, self, for_signals=True))
             except Exception as exc:  # noqa: BLE001 - one bad strategy ≠ total failure
                 logger.warning(
                     "[STRATEGY] %s '%s' report failed: %s",
@@ -4497,6 +4942,7 @@ class SignalEngine:
                 reports.append(StrategyReport(
                     name=strategy_cls.name, active=False, applicable=False,
                     direction="NEUTRAL", reason=f"error: {exc}",
+                    strategy_id=strategy_cls.name, version=getattr(strategy_cls, "version", ""),
                 ))
         return reports
 

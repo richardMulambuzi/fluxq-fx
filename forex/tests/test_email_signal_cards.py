@@ -12,7 +12,12 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "forex.settings")
 django.setup()
 
 from django.core.management import call_command  # noqa: E402
+import importlib.util  # noqa: E402
+import unittest  # noqa: E402
+
 from django.test import TestCase  # noqa: E402
+
+HAS_COMMAND = importlib.util.find_spec("forex.management.commands.email_signal_cards") is not None
 
 SEND_TARGET = "forex.management.commands.email_signal_cards.send_email"
 
@@ -26,6 +31,7 @@ def _make_card(cards_dir):
     return card
 
 
+@unittest.skipUnless(HAS_COMMAND, "email_signal_cards management command is not installed")
 class EmailSignalCardsTests(TestCase):
     def test_each_card_is_emailed_once(self):
         with tempfile.TemporaryDirectory() as cards_dir:

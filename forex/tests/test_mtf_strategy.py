@@ -16,7 +16,7 @@ from unittest import mock
 
 from django.test import SimpleTestCase
 
-from forex.mtf_strategy import (
+from forex.trading.mtf_strategy import (
     BARS_PER_TIMEFRAME,
     SMA_PERIOD,
     TIMEFRAMES,
@@ -104,13 +104,13 @@ class MarketAlignmentTests(SimpleTestCase):
             return []
 
         return mock.patch(
-            "forex.mtf_strategy.get_ohlc_bars", side_effect=_fake_get_ohlc_bars
+            "forex.trading.mtf_strategy.get_ohlc_bars", side_effect=_fake_get_ohlc_bars
         )
 
     def test_all_timeframes_buy(self):
         rising = [float(i) for i in range(1, 21)]
         with (
-            mock.patch("forex.mtf_strategy.get_clickhouse_client"),
+            mock.patch("forex.trading.mtf_strategy.get_clickhouse_client"),
             self._mock_bars({label: rising for label in TIMEFRAMES}),
         ):
             self.assertEqual(self.strategy.check_market_alignment("EURUSD"), "BUY")
@@ -118,7 +118,7 @@ class MarketAlignmentTests(SimpleTestCase):
     def test_all_timeframes_sell(self):
         falling = [float(i) for i in range(20, 0, -1)]
         with (
-            mock.patch("forex.mtf_strategy.get_clickhouse_client"),
+            mock.patch("forex.trading.mtf_strategy.get_clickhouse_client"),
             self._mock_bars({label: falling for label in TIMEFRAMES}),
         ):
             self.assertEqual(self.strategy.check_market_alignment("EURUSD"), "SELL")
@@ -129,7 +129,7 @@ class MarketAlignmentTests(SimpleTestCase):
         closes = {label: rising for label in TIMEFRAMES}
         closes["1H"] = falling  # one timeframe disagrees -> HOLD
         with (
-            mock.patch("forex.mtf_strategy.get_clickhouse_client"),
+            mock.patch("forex.trading.mtf_strategy.get_clickhouse_client"),
             self._mock_bars(closes),
         ):
             self.assertEqual(self.strategy.check_market_alignment("EURUSD"), "HOLD")
@@ -137,9 +137,9 @@ class MarketAlignmentTests(SimpleTestCase):
     def test_empty_bars_short_circuit_to_hold(self):
         # First timeframe returns no bars -> immediate HOLD (no further reads).
         with (
-            mock.patch("forex.mtf_strategy.get_clickhouse_client"),
+            mock.patch("forex.trading.mtf_strategy.get_clickhouse_client"),
             mock.patch(
-                "forex.mtf_strategy.get_ohlc_bars", return_value=[]
+                "forex.trading.mtf_strategy.get_ohlc_bars", return_value=[]
             ) as m_bars,
         ):
             self.assertEqual(self.strategy.check_market_alignment("EURUSD"), "HOLD")
@@ -147,9 +147,9 @@ class MarketAlignmentTests(SimpleTestCase):
 
     def test_insufficient_bars_short_circuit_to_hold(self):
         with (
-            mock.patch("forex.mtf_strategy.get_clickhouse_client"),
+            mock.patch("forex.trading.mtf_strategy.get_clickhouse_client"),
             mock.patch(
-                "forex.mtf_strategy.get_ohlc_bars", return_value=_bars([1.0, 2.0])
+                "forex.trading.mtf_strategy.get_ohlc_bars", return_value=_bars([1.0, 2.0])
             ) as m_bars,
         ):
             self.assertEqual(self.strategy.check_market_alignment("EURUSD"), "HOLD")
@@ -158,17 +158,17 @@ class MarketAlignmentTests(SimpleTestCase):
     def test_ohlc_read_failure_maps_to_hold(self):
         # get_ohlc_bars returns [] on ClickHouse failure (best-effort) -> HOLD.
         with (
-            mock.patch("forex.mtf_strategy.get_clickhouse_client"),
-            mock.patch("forex.mtf_strategy.get_ohlc_bars", return_value=[]),
+            mock.patch("forex.trading.mtf_strategy.get_clickhouse_client"),
+            mock.patch("forex.trading.mtf_strategy.get_ohlc_bars", return_value=[]),
         ):
             self.assertEqual(self.strategy.check_market_alignment("EURUSD"), "HOLD")
 
     def test_requests_bars_per_timeframe(self):
         rising = [float(i) for i in range(1, 21)]
         with (
-            mock.patch("forex.mtf_strategy.get_clickhouse_client"),
+            mock.patch("forex.trading.mtf_strategy.get_clickhouse_client"),
             mock.patch(
-                "forex.mtf_strategy.get_ohlc_bars", return_value=_bars(rising)
+                "forex.trading.mtf_strategy.get_ohlc_bars", return_value=_bars(rising)
             ) as m_bars,
         ):
             self.strategy.check_market_alignment("EURUSD")

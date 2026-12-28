@@ -2,7 +2,7 @@
 ClickHouse connection management for the forex application.
 
 Configuration is environment-driven with sane defaults matching the verified
-production ClickHouse instance (indemw.tech:8123).
+production ClickHouse instance (see CLICKHOUSE_HOST/CLICKHOUSE_PORT).
 
 Environment variables:
     CLICKHOUSE_HOST       Default: "indemarkets_db" — the Docker service name

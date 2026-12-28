@@ -9,7 +9,7 @@ from django.contrib.auth.models import AnonymousUser  # noqa: E402
 from django.core.cache import cache  # noqa: E402
 from django.test import RequestFactory  # noqa: E402
 
-from forex.dashboard_view import SESSION_KEY  # noqa: E402
+from forex.console import SESSION_KEY  # noqa: E402
 from forex.throttling import DashboardReadAnonThrottle  # noqa: E402
 
 SESSIONED = {SESSION_KEY: True}

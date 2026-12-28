@@ -6,7 +6,7 @@ payloads directly from provider callback threads / backfill rows (spec §1.1
 pipeline: Provider Adapter → Tick Normalizer → Engine).
 
 Payload shapes handled (contracts §3):
-   * Pepperstone: query-worker history row ``{"timestamp", "bid", "ask",
+   * cTrader: query-worker history row ``{"timestamp", "bid", "ask",
     "last"}`` (optionally carrying a tick/deal id for ``seq``).
   * Mock: internal ``MarketTick`` (pass-through) or a dict with the same
     field names.
@@ -184,7 +184,7 @@ class TickNormalizer:
         """Derive the provider tick id/sequence from the raw payload.
 
         ``-1`` when the provider carries no id (Mock → -1,
-        Pepperstone → deal/tick id when present, else -1 — contracts §3).
+        cTrader → deal/tick id when present, else -1 — contracts §3).
         """
         if isinstance(raw, MarketTick):
             return -1
@@ -212,24 +212,24 @@ class TickNormalizer:
         self, raw: object, provider: str, symbol: str
     ) -> MarketTick | None:
         provider = (provider or "").strip().lower()
-        if provider == "pepperstone":
-            return self._extract_pepperstone(raw, symbol)
+        if provider in ("ctrader", "pepperstone"):
+            return self._extract_ctrader(raw, symbol)
         if provider == "mock":
             return self._extract_mock(raw, symbol)
         # Unknown provider: try the generic MarketTick-shaped payload.
         return self._extract_generic(raw, symbol)
 
-    def _extract_pepperstone(self, raw: object, symbol: str) -> MarketTick | None:
+    def _extract_ctrader(self, raw: object, symbol: str) -> MarketTick | None:
         if not isinstance(raw, dict):
-            raise _PayloadError("Pepperstone payload is not a dict")
+            raise _PayloadError("cTrader payload is not a dict")
         bid = _as_float(raw.get("bid"))
         ask = _as_float(raw.get("ask"))
         last = _as_float(raw.get("last"))
         if bid is None or ask is None or last is None:
-            raise _PayloadError("Pepperstone row missing bid/ask/last")
+            raise _PayloadError("cTrader row missing bid/ask/last")
         ts = to_epoch_ms(raw.get("timestamp"))
         if ts is None:
-            raise _PayloadError("Pepperstone row missing/invalid 'timestamp'")
+            raise _PayloadError("cTrader row missing/invalid 'timestamp'")
         payload_symbol = raw.get("symbol")
         canonical = (
             self._canonical_symbol(payload_symbol, symbol)
@@ -237,7 +237,7 @@ class TickNormalizer:
             else symbol.upper()
         )
         return MarketTick(
-            provider="pepperstone",
+            provider="ctrader",
             symbol=canonical,
             bid=bid,
             ask=ask,

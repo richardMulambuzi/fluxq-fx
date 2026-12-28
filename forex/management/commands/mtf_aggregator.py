@@ -4,7 +4,7 @@ mtf_aggregator — background multi-timeframe signal aggregator.
 Runs ``python manage.py mtf_aggregator`` and, every ``MTF_REFRESH_SECONDS``
 (default 5), recomputes the macro alignment for each symbol in
 ``TRADING_SYMBOLS`` (default ``EURUSD``, comma-separated; the legacy
-``PEPPERSTONE_SYMBOLS`` variable is honoured as a fallback for backward
+``CTRADER_SYMBOLS`` and legacy ``PEPPERSTONE_SYMBOLS`` variables are honoured as fallbacks for backward
 compatibility) and publishes it to the Django cache as
 ``macro_signal_<SYMBOL>`` with a 30-second TTL.
 
@@ -24,7 +24,7 @@ import time
 from django.core.cache import cache
 from django.core.management.base import BaseCommand
 
-from forex.mtf_strategy import MultiTimeframeStrategy
+from forex.trading.mtf_strategy import MultiTimeframeStrategy
 
 logger = logging.getLogger("forex.mtf_aggregator")
 
@@ -38,8 +38,10 @@ class Command(BaseCommand):
     )
 
     def handle(self, *args: object, **options: object) -> None:
-        raw_symbols = os.environ.get("TRADING_SYMBOLS") or os.environ.get(
-            "PEPPERSTONE_SYMBOLS", "EURUSD"
+        raw_symbols = (
+            os.environ.get("TRADING_SYMBOLS")
+            or os.environ.get("CTRADER_SYMBOLS")
+            or os.environ.get("PEPPERSTONE_SYMBOLS", "EURUSD")
         )
         symbols = [
             s.strip().upper() for s in raw_symbols.split(",") if s.strip()

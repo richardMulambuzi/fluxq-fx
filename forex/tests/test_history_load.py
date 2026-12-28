@@ -14,8 +14,8 @@ from ctrader_open_api.messages.OpenApiModelMessages_pb2 import (
 from django.test import SimpleTestCase
 
 from forex.analysis.cache import HotCache
-from forex.pepperstone.h4_window import H4_SECONDS
-from forex.pepperstone.ticks_engine import (
+from forex.ctrader.h4_window import H4_SECONDS
+from forex.ctrader.ticks_engine import (
     HISTORY_PERIODS,
     TicksEngine,
     _trendbar_to_candle,

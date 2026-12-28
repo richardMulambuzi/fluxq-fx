@@ -1,5 +1,5 @@
 """
-Unit tests for :mod:`forex.walkforward`.
+Unit tests for :mod:`forex.research.walkforward`.
 
 The exit-resolution convention matters more than anything else here: if the
 harness credits a win when a single bar spans both stop and target, every
@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 from django.test import SimpleTestCase
 
-from forex.walkforward import (
+from forex.research.walkforward import (
     CostAwareReplay,
     CostConfig,
     make_folds,

@@ -17,8 +17,8 @@ from ctrader_open_api.messages.OpenApiModelMessages_pb2 import (
 )
 from django.test import SimpleTestCase
 
-from forex.pepperstone.h4_window import BACKFILL_CAL_DAYS, H4_SECONDS, WINDOW_SIZE
-from forex.pepperstone.window_session import WindowSession, decode_trendbars
+from forex.ctrader.h4_window import BACKFILL_CAL_DAYS, H4_SECONDS, WINDOW_SIZE
+from forex.ctrader.window_session import WindowSession, decode_trendbars
 
 # 2026-01-05 is a Monday, midnight UTC, exactly on the H4 grid.
 BASE = int(datetime(2026, 1, 5, tzinfo=timezone.utc).timestamp() * 1000)

@@ -2,7 +2,7 @@
 Market-data API endpoints for the Next.js dashboard.
 
 Four read-only endpoints, all backed entirely by REAL ClickHouse data (no
-fabricated values). They are co-located with the pepperstone pipeline views
+fabricated values). They are co-located with the ctrader pipeline views
 (``forex.ticks_views``) and registered in the same urlconf as
 ``/api/chart-data/``.
 
@@ -45,6 +45,7 @@ from forex.realtime import broadcast_event
 from forex.analysis.signal_lifecycle import (
     SignalState,
     Signal,
+    SignalLifecycleManager,
     _STATUS_V1_BY_STATE,
     _SIGNAL_TYPE_BY_STRATEGY,
     instrument_for_symbol,
@@ -67,15 +68,17 @@ def _load_trading_config() -> dict:
     Resolve the trading symbol list and asset metadata from the environment.
 
     ``TRADING_SYMBOLS`` is the primary source (comma-separated), falling back
-    to the legacy ``PEPPERSTONE_SYMBOLS``. ``TRADING_ASSETS`` is a JSON array of
+    to ``CTRADER_SYMBOLS`` and legacy ``PEPPERSTONE_SYMBOLS``. ``TRADING_ASSETS`` is a JSON array of
     metadata objects; on any parse failure it degrades to an empty list rather
     than raising, so the endpoint always returns a valid contract shape.
 
     Cached per-process (``lru_cache``) because the values are static for the
     lifetime of a worker.
     """
-    symbols_raw = os.environ.get("TRADING_SYMBOLS") or os.environ.get(
-        "PEPPERSTONE_SYMBOLS", ""
+    symbols_raw = (
+        os.environ.get("TRADING_SYMBOLS")
+        or os.environ.get("CTRADER_SYMBOLS")
+        or os.environ.get("PEPPERSTONE_SYMBOLS", "")
     )
     symbols = [s.strip().upper() for s in symbols_raw.split(",") if s.strip()]
 
@@ -611,8 +614,8 @@ def symbols_config(request):
 
     Returns the provider-independent trading symbol list and asset metadata
     consumed by the dashboard (symbol selector, asset cards). Both values are
-    resolved from ``TRADING_SYMBOLS`` / ``TRADING_ASSETS`` (with the legacy
-    ``PEPPERSTONE_SYMBOLS`` fallback) and cached per-process.
+    resolved from ``TRADING_SYMBOLS`` / ``TRADING_ASSETS`` (with
+    ``CTRADER_SYMBOLS`` / legacy ``PEPPERSTONE_SYMBOLS`` fallback) and cached per-process.
 
     Contract: ``{"symbols": ["EURUSD", ...], "assets": [<TRADING_ASSETS>]}``.
     """
@@ -1303,30 +1306,37 @@ def signals_snr(request):
         # Fetch from in-memory SignalLifecycleManager
         lifecycle = get_global_lifecycle()
         if lifecycle:
-            # Get active signals, filter by SNR analyzers and live states
-            active_signals = lifecycle.get_active(symbol)
             live_states = {SignalState.CONFIRMED, SignalState.WAITING, SignalState.TRIGGERED}
-            snr_signals = []
-            seen_keys = set()
-            for sig in active_signals:
+            best_by_key = {}
+            for sig in lifecycle.get_active(symbol):
                 if sig.state not in live_states:
                     continue
-                # Filter for SNR analyzers
                 evidence = sig.confidence_evidence or {}
                 analyzer = (evidence.get("analyzer") or "").lower()
                 source_strategies = sig.source_strategies or []
                 is_snr = analyzer in SNR_ANALYZERS or any(s in SNR_ANALYZERS for s in source_strategies)
                 if not is_snr:
                     continue
-                # Dedup by setup_key (newest first wins)
                 setup_key = SignalLifecycleManager.setup_key(sig.symbol, sig.direction, sig.strategy)
-                if setup_key in seen_keys:
-                    continue
-                seen_keys.add(setup_key)
-                snr_signals.append(sig.to_dict_v1())
-                if len(snr_signals) >= limit:
-                    break
-            return Response({"signals": snr_signals}, status=200)
+                current = best_by_key.get(setup_key)
+                if (
+                    current is None
+                    or sig.confidence_score > current.confidence_score
+                    or (
+                        sig.confidence_score == current.confidence_score
+                        and sig.created_at > current.created_at
+                    )
+                ):
+                    best_by_key[setup_key] = sig
+            active_signals = sorted(
+                best_by_key.values(),
+                key=lambda s: s.created_at,
+                reverse=True,
+            )[:limit]
+            return Response(
+                {"signals": [sig.to_dict_v1() for sig in active_signals]},
+                status=200,
+            )
 
     # Fallback to ClickHouse history
     client = _safe_client()
@@ -1337,7 +1347,7 @@ def signals_snr(request):
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def autotrade_status(request):
-    from forex.autotrade import AutoTradeConfig
+    from forex.trading.autotrade import AutoTradeConfig
     from forex.models import AutoTradeDecision
 
     cfg = AutoTradeConfig.from_env()
@@ -1364,7 +1374,7 @@ def autotrade_status(request):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def autotrade_run_once(request):
-    from forex.autotrade import run_once
+    from forex.trading.autotrade import run_once
 
     limit = request.data.get("limit", 20) if isinstance(request.data, dict) else 20
     try:

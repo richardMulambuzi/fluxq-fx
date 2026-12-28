@@ -6,7 +6,7 @@ from rest_framework.permissions import IsAuthenticated
 # ---------------------------------------------------------------------------
 # Legacy Deriv WebSocket trading endpoints — DECOMMISSIONED.
 #
-# The Deriv broker backend was removed in favour of the Pepperstone pipeline
+# The Deriv broker backend was removed in favour of the cTrader pipeline
 # (forex/ticks_views.place_trade → POST /api/trade/).
 #
 # Every endpoint below is now a 410 stub so legacy clients receive a clear

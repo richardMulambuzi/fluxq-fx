@@ -1,7 +1,7 @@
 """
 The unified TradingProvider interface.
 
-Every broker provider (pepperstone, mock) implements this ABC so the
+Every broker provider (ctrader, mock) implements this ABC so the
 rest of the application can trade against any provider through one contract.
 
 Contract rules:

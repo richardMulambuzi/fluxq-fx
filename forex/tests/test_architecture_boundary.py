@@ -2,7 +2,7 @@
 Architecture boundary guard: cTrader types must never cross into the shared core.
 
 The shared core (analysis / backtest / strategy / sync) is cTrader-agnostic:
-input adapters (forex.pepperstone) convert ProtoOA* messages to canonical
+input adapters (forex.ctrader) convert ProtoOA* messages to canonical
 Tick/Bar, and the output adapter converts PolishedSignal to ProtoOANewOrderReq.
 If a ProtoOA* type appears in the core, the boundary is broken.
 
@@ -35,6 +35,6 @@ class ArchitectureBoundaryTests(SimpleTestCase):
         self.assertEqual(
             offenders,
             [],
-            "cTrader types leaked into shared core — only forex.pepperstone "
+            "cTrader types leaked into shared core — only forex.ctrader "
             f"may reference ProtoOA*: {offenders}",
         )

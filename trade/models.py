@@ -4,7 +4,7 @@ Provider-aware persistence models for the broker domain (``trade`` app).
 Design contract
 ----------------
 * Every record carries a ``provider`` column whose values are the canonical
-  ``ProviderName`` values (``pepperstone`` / ``mock`` — ``deriv`` no longer
+  ``ProviderName`` values (``ctrader`` / ``mock`` — ``deriv`` no longer
   exists) plus a broker-native ``external_*_id`` column. The composite
   ``(provider, external_id)`` unique constraint is the ONLY global identity:
   broker IDs are only guaranteed unique *within* a provider, so we never

@@ -1,4 +1,4 @@
-> STATUS (2026-08-24): Superseded — the Deriv provider was removed from the codebase; only pepperstone and mock providers exist.
+> STATUS (2026-08-24): Superseded — the Deriv provider was removed from the codebase; only ctrader and mock providers exist.
 
 # Tick Synchronization Engine — Implementation Plan (Tech-Lead Task Breakdown)
 
@@ -65,7 +65,7 @@ T8 Mock range + PS query worker     T10 snapshot (db,opt)┘   (backend-dev)└�
 5. `get_symbols()` uses `active_symbols` **without** `product_type` (that param causes `InputValidationFailed`).
 6. Symbol normalization helper added: app symbols are plain (`EURUSD`), Deriv needs `frx`-prefixed (`frxEURUSD`); both directions covered; used by every market-data call.
 7. All failures normalized to `BrokerError` + `BrokerErrorCode`; health monitor (`ProviderHealthMonitor`) updated on connect/auth/error — same pattern as today (§0 source-of-truth files).
-8. Existing `mock`/`pepperstone` tests unaffected; `python manage.py test forex.broker` passes except legacy Deriv-specific cases (updated in T9).
+8. Existing `mock`/`ctrader` tests unaffected; `python manage.py test forex.broker` passes except legacy Deriv-specific cases (updated in T9).
 
 ---
 
@@ -87,7 +87,7 @@ T8 Mock range + PS query worker     T10 snapshot (db,opt)┘   (backend-dev)└�
 2. Paging: max **1000 ticks/request** (count=5000 still returns 1000); `end` is required when `count > 1000`; the planner walks newest-first windows sized so each page returns ≤ 1000 ticks.
 3. Reconnect cadence: the WS socket dies after ~2–3 requests → provider re-runs the OTP flow for a **fresh OTP-scoped connection** every N requests (N configurable, default 2, `SYNC_DERIV_RECONNECT_EVERY` in `SyncConfig`).
 4. 2-month-old tick data is retrievable via paged windows (verified by an integration test or documented manual verification).
-5. `base.py` default `get_ticks_range` → `get_ticks(limit)` keeps `mock`/`pepperstone` working with zero changes (their overrides land in T8).
+5. `base.py` default `get_ticks_range` → `get_ticks(limit)` keeps `mock`/`ctrader` working with zero changes (their overrides land in T8).
 6. **Contract reconciliation**: when api-architect's `tick-sync-contracts.md` lands, the signature/ordering semantics are reconciled — this task ships on the §5.6 baseline and is additive, so the delta is a rename/adjust, not a rewrite.
 
 ---
@@ -197,7 +197,7 @@ class BackfillPlanner:
     def plan(self, provider, symbol, start, end) -> Iterator[BackfillPage]: ...
     # Deriv NEW API: 1000 ticks/request cap, start+end+adjust_start_time:1,
     #   newest-first, page window sized so each page returns <= 1000 ticks
-    # Pepperstone: falls back to provider.get_ticks(limit) (subprocess/call)
+    # cTrader: falls back to provider.get_ticks(limit) (subprocess/call)
     # Mock: bounded by the provider's 1000-tick buffer — best-effort partial
     # Token bucket: SYNC_BACKFILL_RATE (default 5 req/s) (§6.4, §8)
 ```
@@ -234,24 +234,24 @@ class BackfillPlanner:
 
 ---
 
-### T8 — Mock `get_ticks_range` + Pepperstone query-worker history extension
+### T8 — Mock `get_ticks_range` + cTrader query-worker history extension
 
 | | |
 |---|---|
 | **Owner** | `backend-dev` |
 | **Dependencies** | none (Wave 0) |
 | **Complexity** | 2 |
-| **Spec refs** | §5.6 (per-provider backfill capability), §7.1 (Mock/Pepperstone rows) |
+| **Spec refs** | §5.6 (per-provider backfill capability), §7.1 (Mock/cTrader rows) |
 
 **Files to touch**
 - `forex/broker/providers/mock.py` — `get_ticks_range` override: best-effort slice of the 1000-tick internal buffer within `[start, end]` (§7.1: "bounded by the provider's 1000-tick buffer — best-effort partial window; the engine tolerates it")
-- `forex/pepperstone/query_worker.py` — add a `history` query type (range-based tick history; one-shot subprocess, ~1–2 s/call)
-- `forex/broker/providers/pepperstone.py` — `get_ticks_range` override using the new query type (§5.6: "subprocess per call — slow, rate-limited; planner rate-limits; recovery tolerates slow backfill")
+- `forex/ctrader/query_worker.py` — add a `history` query type (range-based tick history; one-shot subprocess, ~1–2 s/call)
+- `forex/broker/providers/ctrader.py` — `get_ticks_range` override using the new query type (§5.6: "subprocess per call — slow, rate-limited; planner rate-limits; recovery tolerates slow backfill")
 
 **Acceptance criteria (DoD)**
 1. `MockProvider.get_ticks_range` returns ticks within `[start, end]` from the buffer, newest-first, best-effort (may be partial — engine tolerates gaps, §7.1).
-2. `query_worker` gains `history` query type with the same `{"ok": true, "data": ...}` single-JSON-line contract as existing query types (pepperstone.py `_run_query` parsing unchanged).
-3. `PepperstoneProvider.get_ticks_range` returns newest-first ticks in `[start, end]` via the worker; failures normalized to `BrokerError` (existing `_run_query` path).
+2. `query_worker` gains `history` query type with the same `{"ok": true, "data": ...}` single-JSON-line contract as existing query types (ctrader.py `_run_query` parsing unchanged).
+3. `CtraderProvider.get_ticks_range` returns newest-first ticks in `[start, end]` via the worker; failures normalized to `BrokerError` (existing `_run_query` path).
 4. Existing query types (`account`, `balance`, `positions`, `orders`, `symbols`, `market_data`, `trade_history`, `cancel_order`, `modify_order`) behavior unchanged.
 
 ---
@@ -268,7 +268,7 @@ class BackfillPlanner:
 **Files to touch (qa-engineer)**
 - `forex/sync/tests/` — unit + property + integration suites (§2 tree: `tests/` owned by qa-engineer)
 - `forex/broker/tests.py` — update Deriv tests for the NEW API (OTP flow, REST accounts, `get_ticks_range` paging, symbol normalization)
-- `forex/pepperstone/tests.py` — `history` query type tests (if the existing suite covers query types)
+- `forex/ctrader/tests.py` — `history` query type tests (if the existing suite covers query types)
 
 **Scenario spec (binding for qa-engineer)**
 1. **Property-based (hypothesis)** — §9.1:
@@ -281,7 +281,7 @@ class BackfillPlanner:
 2. **Unit** — §9.2: normalizer (epoch ms / ISO-8601 / None coercion, future-skew rejection, non-finite prices, symbol allowlist); storage (append / late-insert / duplicate / out-of-window / evict / query_range); engine (state machine, commit batching, publish event ordering); publisher (registration, fan-out, error isolation).
 3. **Integration (MockProvider as the deterministic vehicle)** — §9.3: `set_fail_mode("network")` mid-stream → GAP → recovery → LIVE; duplicate injection at the historical/live sync boundary; late-tick injection (T1→T2→T4→T3); provider switch mid-stream (`factory.switch("mock"→"deriv"→"mock")`); cold start: full backfill → seamless transition to live.
 4. **Deriv NEW-API specifics**: OTP flow connects with no `authorize` message; `get_account` via REST (no `get_settings`); `get_ticks_range` paging (1000-cap, `start`+`end`+`adjust_start_time:1`, reconnect cadence); `active_symbols` without `product_type`; `frx` symbol normalization.
-5. **Verification**: `pytest forex/sync/tests/` exit 0; `python manage.py sync_engine` (mock) e2e smoke; existing broker/pepperstone suites green (§9.4).
+5. **Verification**: `pytest forex/sync/tests/` exit 0; `python manage.py sync_engine` (mock) e2e smoke; existing broker/ctrader suites green (§9.4).
 
 ---
 
@@ -352,8 +352,8 @@ class BackfillPlanner:
 | `forex/broker/config.py` | T1 | Add `DERIV_REST_URL_DEFAULT` + `DERIV_REST_URL` env override |
 | `forex/broker/base.py` | T2 | Add optional `get_ticks_range` default (fallback to `get_ticks`) |
 | `forex/broker/providers/mock.py` | T8 | Add `get_ticks_range` override (buffer slice) |
-| `forex/broker/providers/pepperstone.py` | T8 | Add `get_ticks_range` override (worker-backed) |
-| `forex/pepperstone/query_worker.py` | T8 | Add `history` query type |
+| `forex/broker/providers/ctrader.py` | T8 | Add `get_ticks_range` override (worker-backed) |
+| `forex/ctrader/query_worker.py` | T8 | Add `history` query type |
 | `forex/sync/__init__.py` | T3 | Public API (`create_engine`, `SyncEngine`, `TickNormalizer`) |
 | `forex/sync/config.py` | T3 | `SyncConfig` (all `SYNC_*` env vars) |
 | `forex/sync/errors.py` | T3 | `SyncError` taxonomy |
@@ -373,9 +373,9 @@ class BackfillPlanner:
 | `forex/sync/benchmarks/bench_ingest.py` | T11 | Benchmark harness (artifact) |
 | `forex/sync/tests/` | T9 | Unit + property + integration suites (qa-engineer) |
 | `forex/broker/tests.py` | T9 | Deriv NEW-API test updates (qa-engineer) |
-| `forex/pepperstone/tests.py` | T9 | `history` query-type tests (qa-engineer) |
+| `forex/ctrader/tests.py` | T9 | `history` query-type tests (qa-engineer) |
 
-**Untouched (guaranteed):** `forex/broker/{factory,errors,health,views,urls}.py`, `forex/ticks_views.py`, `forex/clickhouse/*`, `forex/pepperstone/{ticks_engine,client,execution_engine}.py`, `forex/mtf_strategy.py`, all `/api/provider/*` routes.
+**Untouched (guaranteed):** `forex/broker/{factory,errors,health,views,urls}.py`, `forex/ticks_views.py`, `forex/clickhouse/*`, `forex/ctrader/{ticks_engine,client,execution_engine}.py`, `forex/trading/mtf_strategy.py`, all `/api/provider/*` routes.
 
 ---
 

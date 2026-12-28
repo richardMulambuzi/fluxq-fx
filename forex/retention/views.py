@@ -9,7 +9,7 @@ from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
-from forex.dashboard_view import _gate, _is_authed, _page
+from forex.console import _gate, _is_authed, _page
 
 
 _TF_NAMES = {"60": "1m", "300": "5m", "900": "15m", "3600": "1h", "14400": "4h", "86400": "1d"}
@@ -387,7 +387,7 @@ def retention_overview(request: HttpRequest) -> HttpResponse:
 
 
 def retention_detail(request: HttpRequest, table: str) -> HttpResponse:
-    from forex.dashboard_view import _gate, NAV, _pusher_config
+    from forex.console import _gate, NAV, _pusher_config
     import json
     return render(
         request,

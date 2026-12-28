@@ -16,7 +16,7 @@ from django.test import TestCase
 
 from forex.analysis.context import MarketContextState
 from forex.analysis.strategy import StrategyReport
-from forex.pepperstone.ticks_engine import TicksEngine
+from forex.ctrader.ticks_engine import TicksEngine
 
 
 class AnalysisEventObservabilityTest(TestCase):

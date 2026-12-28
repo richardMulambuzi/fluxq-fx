@@ -1,7 +1,7 @@
 """
 Normalized broker error types.
 
-Every provider implementation (pepperstone, mock) MUST raise
+Every provider implementation (ctrader, mock) MUST raise
 ``BrokerError`` instead of leaking raw SDK/library exceptions. The
 ``BrokerErrorCode`` enum is the single source of truth for machine-readable
 error categories, so callers (controllers, services, tasks) can map errors to

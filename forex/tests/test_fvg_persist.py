@@ -47,7 +47,7 @@ def _make_fvgs() -> list[FairValueGap]:
 
 
 def _make_engine():
-    from forex.pepperstone.ticks_engine import TicksEngine
+    from forex.ctrader.ticks_engine import TicksEngine
 
     eng = TicksEngine(symbols=["EURUSD"])
     # Avoid any ClickHouse reads during the strategy-refresh block.
@@ -60,6 +60,8 @@ def _make_engine():
     # Short-circuit the (heavy) signal engine so the test isolates the FVG path.
     eng._signal_engine = MagicMock()
     eng._signal_engine.evaluate.return_value = []
+    # Run deferred ClickHouse jobs inline so assertions are deterministic.
+    eng._defer = lambda fn: fn()
     return eng
 
 
@@ -82,7 +84,7 @@ class FVGPersistTests(SimpleTestCase):
         eng._ch_client = MagicMock()  # non-None so the guard passes
         fvgs = _make_fvgs()
 
-        with patch("forex.pepperstone.ticks_engine.FVGEngine") as MockFVG, \
+        with patch("forex.ctrader.ticks_engine.FVGEngine") as MockFVG, \
              patch("forex.clickhouse.schema.insert_fvg_batch") as mock_insert, \
              patch("forex.clickhouse.schema.insert_candle_batch"), \
              patch("forex.clickhouse.schema.insert_signal_v2"):
@@ -109,7 +111,7 @@ class FVGPersistTests(SimpleTestCase):
         eng._ch_client = MagicMock()
         fvgs = _make_fvgs()
 
-        with patch("forex.pepperstone.ticks_engine.FVGEngine") as MockFVG, \
+        with patch("forex.ctrader.ticks_engine.FVGEngine") as MockFVG, \
              patch("forex.clickhouse.schema.insert_fvg_batch") as mock_insert, \
              patch("forex.clickhouse.schema.insert_candle_batch"), \
              patch("forex.clickhouse.schema.insert_signal_v2"):
@@ -127,7 +129,7 @@ class FVGPersistTests(SimpleTestCase):
         eng._ch_client = None  # ClickHouse unavailable → never persist
         fvgs = _make_fvgs()
 
-        with patch("forex.pepperstone.ticks_engine.FVGEngine") as MockFVG, \
+        with patch("forex.ctrader.ticks_engine.FVGEngine") as MockFVG, \
              patch("forex.clickhouse.schema.insert_fvg_batch") as mock_insert, \
              patch("forex.clickhouse.schema.insert_candle_batch"), \
              patch("forex.clickhouse.schema.insert_signal_v2"):

@@ -17,7 +17,7 @@ Symbols may be supplied with the Deriv-era ``frx`` prefix
 normalization only: stored settings (``bot_settings``), UI selectors, and
 ``analysis_module/constants.py`` still key symbols with the ``frx`` prefix, so
 the engine converts them to plain provider symbols (``EURUSD``) for the
-pepperstone / mock providers. No other transformation is applied — the engine
+ctrader / mock providers. No other transformation is applied — the engine
 tracks plain app symbols thereafter.
 """
 from __future__ import annotations
@@ -53,7 +53,7 @@ def _normalize_symbols(raw: str) -> list[str]:
     LEGACY-COMPAT normalization: callers (CLI, stored ``bot_settings``, UI
     selectors, ``analysis_module/constants.py``) still key symbols with the
     Deriv-era ``frx`` prefix (e.g. ``frxEURUSD``). We strip that prefix so the
-    engine can track plain provider symbols (``EURUSD``) for pepperstone /
+    engine can track plain provider symbols (``EURUSD``) for ctrader /
     mock. Only the ``FRX`` prefix is removed; no other transformation occurs.
     """
     symbols: list[str] = []

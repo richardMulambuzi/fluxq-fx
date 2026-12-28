@@ -17,6 +17,9 @@ Run: python manage.py test forex.tests.test_engine_integration
 """
 from __future__ import annotations
 
+import os
+from unittest import mock
+
 from datetime import datetime, timedelta, timezone
 
 from django.test import SimpleTestCase
@@ -108,13 +111,13 @@ _H4_MARRIAGE = [
 ]
 _M15_MARRIAGE = [
     (1.3040, 1.3050, 1.3035, 1.3045),   # above the line, no touch
-    (1.3046, 1.3055, 1.3040, 1.3050),   # above the line, no touch
-    (1.3051, 1.3052, 1.3020, 1.3045),   # point #3: wick tags the line, closes above
+    (1.3040, 1.3050, 1.3035, 1.3045),
+    (1.3040, 1.3050, 1.3035, 1.3045),
+    (1.3040, 1.3050, 1.3035, 1.3045),
+    (1.3040, 1.3050, 1.3035, 1.3045),
+    (1.3046, 1.3055, 1.3040, 1.3050),
+    (1.3051, 1.3052, 1.3020, 1.3045),   # point #3 at the live edge
     (1.3045, 1.3050, 1.3040, 1.3048),   # entry
-    (1.3049, 1.3054, 1.3046, 1.3052),
-    (1.3053, 1.3058, 1.3050, 1.3056),
-    (1.3057, 1.3062, 1.3054, 1.3060),
-    (1.3061, 1.3066, 1.3058, 1.3064),
 ]
 
 
@@ -200,7 +203,7 @@ class MarriageAnalyzerTests(SimpleTestCase):
         self.assertEqual(draft.evidence["analyzer"], "marriage")
         self.assertEqual(draft.evidence["marriage_line"]["kind"], "support")
         self.assertEqual(draft.evidence["marriage_line"]["levels_used"], 2)
-        self.assertEqual(draft.evidence["marriage_point3"]["touch_index"], 2)
+        self.assertEqual(draft.evidence["marriage_point3"]["touch_index"], 6)
         # Entry = the open after the point-#3 touch; SL at the touch wick.  TP is
         # the NEXT fresh SNR level in the trade direction (book p.67), not 2x
         # risk: the A-shape resistance on m15[1]/m15[2] extends to 1.3052, above
@@ -208,7 +211,7 @@ class MarriageAnalyzerTests(SimpleTestCase):
         self.assertAlmostEqual(draft.entry, 1.3045, places=5)
         self.assertAlmostEqual(draft.stop_loss, 1.3020, places=5)
         self.assertAlmostEqual(draft.take_profit, 1.3120, places=5)
-        self.assertEqual(draft.evidence["snr_tp_source"], "fresh_snr")
+        self.assertEqual(draft.evidence["snr_tp_source"], "level")
         self.assertEqual(draft.evidence["snr_tp_level"]["kind"], "resistance")
         for key in ("marriage_trendline", "marriage_touch", "marriage_risk_reward"):
             self.assertIsInstance(draft.evidence[key], float, key)
@@ -318,6 +321,9 @@ class SetupIdentityTests(SimpleTestCase):
         evidence = {
             "analyzer": "engulfing", "engulfing_gap": 1.0, "engulfing_body": 1.0,
             "engulfing_risk_reward": 2.0,
+            "snr_validation": "engulfing", "snr_fresh": 1.0,
+            "snr_clean": True, "snr_rule3_ok": True,
+            "killzone": ["london_kz"],
         }
         if gap_open_time is not None:
             evidence["engulfing_h4_gap"] = {
@@ -341,14 +347,16 @@ class SetupIdentityTests(SimpleTestCase):
         signal by position) would be ambiguous.
         """
         eng = _engine_with({H4: _h4(_H4_GAP, base=_H4_BASE), M15: _m15(_M15_ENGULF)})
-        eng._build_market_state = lambda symbol, direction, evidence: {}
-        eng._contradiction.analyze = lambda *a, **k: _TradeReport()
-        eng._build_snr_draft = lambda symbol: None
-        eng._analyze_marriage = lambda h4, m15: None
-        eng._analyze_flip = lambda symbol: None
-        eng._analyze_qml = lambda symbol: None
-        eng._confluence_candidate = lambda symbol: None
-        eng._analyze_engulfing = lambda h4, m15: current[0]
+        runner = eng._engine_for_mode("malysian")
+        for e in (eng, runner):
+            e._build_market_state = lambda symbol, direction, evidence: {}
+            e._contradiction.analyze = lambda *a, **k: _TradeReport()
+        runner._build_snr_draft = lambda symbol: None
+        runner._analyze_marriage = lambda h4, m15: None
+        runner._analyze_flip = lambda symbol: None
+        runner._analyze_qml = lambda symbol: None
+        runner._confluence_candidate = lambda symbol: None
+        runner._analyze_engulfing = lambda h4, m15: current[0]
         return eng
 
     def test_same_anchors_refresh_in_place(self):
@@ -428,7 +436,8 @@ class SetupIdentityTests(SimpleTestCase):
 class DispatchTests(SimpleTestCase):
     def test_dispatch_returns_best_signal(self):
         eng = _engine_with({H4: _h4(_H4_GAP, base=_H4_BASE), M15: _m15(_M15_ENGULF)})
-        signals = eng.evaluate("AUDJPY", "malysian", closed_tf=900, skip_status=True)
+        with mock.patch.dict(os.environ, {"CONFLUENCE_REQUIRED": "0"}):
+            signals = eng.evaluate("AUDJPY", "malysian", closed_tf=900, skip_status=True)
         # The six analyzers are independent; find the engulfing one by its tag.
         eng_sig = [s for s in signals if s.strategy == "malysian:engulfing"]
         self.assertTrue(eng_sig, f"engulfing signal missing; got {[s.strategy for s in signals]}")
@@ -445,7 +454,8 @@ class DispatchTests(SimpleTestCase):
         keys = [s.strategy for s in signals]
         self.assertEqual(len(keys), len(set(keys)), f"duplicate keys: {keys}")
         # The strategy report surfaces the highest-confidence merged setup.
-        report = eng._analyze_snr("AUDJPY")
+        with mock.patch.dict(os.environ, {"CONFLUENCE_REQUIRED": "0"}):
+            report = eng._analyze_snr("AUDJPY")
         self.assertTrue(report.applicable)
         self.assertEqual(report.direction, "BULLISH")
         self.assertAlmostEqual(report.candidate_setup["entry"], 1.3051, places=5)

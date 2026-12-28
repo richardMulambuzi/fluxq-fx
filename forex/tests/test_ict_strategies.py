@@ -379,10 +379,8 @@ def test_adapter_survives_a_leaf_engine_failure(cls, monkeypatch):
 
 @pytest.mark.parametrize("cls", ALL_ADAPTERS)
 def test_adapter_rejects_an_unknown_config_override(cls):
-    strategy = cls()
-    strategy.config = {"not_a_real_knob": 1}
     with pytest.raises(ValueError, match="unknown config override"):
-        strategy.evaluate("EURUSD", None, _FakeEngine(_candles()), False)
+        cls(params={"not_a_real_knob": 1})
 
 
 @pytest.mark.parametrize("cls", ALL_ADAPTERS)

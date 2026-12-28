@@ -824,8 +824,8 @@
 
   .page-hero-shell {
     position: relative; overflow: hidden;
-    min-height: calc(100vh - 76px); display: flex; flex-direction: column; justify-content: flex-end;
-    padding: 128px 48px 40px; margin: 0;
+    min-height: 38vh; display: flex; flex-direction: column; justify-content: flex-end;
+    padding: 72px 48px 28px; margin: 0;
     background: #050505; color: #f2f0eb;
     border-bottom: 1px solid rgba(255,255,255,.06);
   }
@@ -896,12 +896,14 @@
   .hero-ribbon .r strong { color: #f2f0eb; display:block; font-size:22px; font-weight:700; letter-spacing:-.02em; margin-bottom:8px; font-variant-numeric: tabular-nums; }
   .hero-ribbon .r span { color: var(--accent); font-size:10px; font-weight:700; letter-spacing:.18em; text-transform:uppercase; }
 
-  .page-hero-shell.hero-minimal { min-height: auto; padding: 96px 48px 64px; background: #000; color: #fff; display:block; border-bottom:1px solid rgba(255,255,255,.08); }
-  .page-hero-shell.hero-minimal .page-hero-inner { text-align:center; margin:0 auto; max-width: 760px; }
-  .page-hero-shell.hero-minimal .eyebrow { justify-content:center; color: var(--accent); }
-  .page-hero-shell.hero-minimal .hero-title { color: #fff; font-size: clamp(36px, 4.8vw, 64px); line-height:1.0; letter-spacing:-.04em; margin-left:auto; margin-right:auto; }
-  .page-hero-shell.hero-minimal .hero-lead { margin-left:auto; margin-right:auto; color: rgba(255,255,255,.72); font-size:17px; font-weight:400; max-width: 560px; }
-  .page-hero-shell.hero-minimal .hero-meta { justify-content:center; }
+  .page-hero-shell.hero-minimal { min-height: auto; padding: 10px 24px; background: var(--surface, #111); color: var(--text, #fff); display:flex; align-items:center; border-bottom:1px solid var(--border, rgba(255,255,255,.08)); }
+  .page-hero-shell.hero-minimal .page-hero-bg { display:none; }
+  .page-hero-shell.hero-minimal .page-hero-inner { text-align:left; margin:0; max-width: none; display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+  .page-hero-shell.hero-minimal .eyebrow { display:none; }
+  .page-hero-shell.hero-minimal .hero-title { color: var(--text, #fff); font-size: 18px; line-height:1.2; letter-spacing:-.02em; margin:0; font-weight:700; }
+  .page-hero-shell.hero-minimal .hero-lead { margin:0; color: var(--muted, rgba(255,255,255,.62)); font-size:12px; font-weight:400; max-width: none; }
+  .page-hero-shell.hero-minimal .hero-meta { display:none; }
+  .page-hero-shell.hero-minimal .hero-bottom { display:none; }
   .page-hero-shell.hero-minimal .hero-pill { background: var(--accent); color: #000; border-color: var(--accent); }
   .page-hero-shell.hero-minimal .hero-pill.ghost { background: transparent; color: #fff; border-color: rgba(255,255,255,.22); }
   .hero-status-line { position:relative; z-index:2; width:min(100%, 760px); margin: 28px auto 0; height:1px; background: linear-gradient(90deg, transparent, rgba(253,131,2,.7), transparent); }
@@ -1240,10 +1242,11 @@ function magneticHover(el) {
     <h1>FluxQ FX</h1>
     <p class="muted">Sign in to open the console.</p>
     {% if not configured %}
-      <p class="err">No dashboard password is configured, so access is refused. Set FLUXQ_DASHBOARD_PASSWORD and restart the service.</p>
+      <p class="err">No active console user exists. Create one with <code>python manage.py createsuperuser</code>.</p>
     {% else %}
-      <input type="password" name="password" placeholder="Password" autofocus autocomplete="current-password">
-      <button type="submit">Enter</button>
+      <input type="email" name="email" placeholder="Email" autofocus autocomplete="username" required>
+      <input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
       {% if error %}<p class="err">{{ error }}</p>{% endif %}
     {% endif %}
   </form>
@@ -1275,6 +1278,10 @@ function magneticHover(el) {
           <span class="t n" id="clock">--:--:--</span>
           <span class="d" id="date">--</span>
           <span class="tz">CAT (UTC+2)</span>
+        </div>
+        <div id="env-toggle" style="display:inline-flex;gap:6px;align-items:center;margin-right:8px;">
+          <button type="button" class="btn btn-outline" id="env-demo" style="padding:6px 10px;font-size:12px;">Demo</button>
+          <button type="button" class="btn btn-outline" id="env-live" style="padding:6px 10px;font-size:12px;">Live</button>
         </div>
         <button type="button" class="icon-btn" id="theme" aria-label="Toggle light or dark theme">&#127769;</button>
         <a href="{% url 'dashboard-logout' %}" class="logout">logout</a>
@@ -1322,6 +1329,30 @@ function magneticHover(el) {
     document.body.style.overflow = open ? "hidden" : "";
   }
   if (tg) tg.addEventListener("click", function () { set(!sb.classList.contains("open")); });
+
+  // Trading env toggle (single source: demo/live)
+  function paintEnv(mode){
+    var d=document.getElementById('env-demo'), l=document.getElementById('env-live');
+    if(!d||!l) return;
+    d.style.background = (mode==='demo') ? 'var(--accent, #22c55e)' : '';
+    d.style.color = (mode==='demo') ? '#000' : '';
+    l.style.background = (mode==='live') ? '#ef4444' : '';
+    l.style.color = (mode==='live') ? '#fff' : '';
+    d.title='Demo: signals + auto trading + auto record to journal/DB';
+    l.title='Live: live signals; live trading only if account has funds (otherwise signals only)';
+  }
+  function loadEnv(){
+    fetch('/api/settings/trading-env/', {credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){ paintEnv((d&&d.mode)||'demo'); }).catch(function(){});
+  }
+  function setEnv(mode){
+    fetch('/api/settings/trading-env/', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-CSRFToken':(document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)||[])[1]||''}, body:JSON.stringify({mode:mode})})
+      .then(function(r){return r.json();}).then(function(d){ paintEnv((d&&d.mode)||mode); if(d&&d.success!==false){ window.dispatchEvent(new CustomEvent('fluxq:env-changed',{detail:{mode:(d&&d.mode)||mode}})); } }).catch(function(){});
+  }
+  var ed=document.getElementById('env-demo'), el=document.getElementById('env-live');
+  if(ed) ed.addEventListener('click', function(){ setEnv('demo'); });
+  if(el) el.addEventListener('click', function(){ setEnv('live'); });
+  loadEnv();
+
   if (sc) sc.addEventListener("click", function () { set(false); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") set(false); });
   Array.prototype.forEach.call(sb.querySelectorAll("a.navlink"), function (a) {

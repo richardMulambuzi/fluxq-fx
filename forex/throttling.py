@@ -1,6 +1,6 @@
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
-from forex.dashboard_view import SESSION_KEY
+from forex.console import SESSION_KEY
 
 
 class DashboardReadThrottleMixin:

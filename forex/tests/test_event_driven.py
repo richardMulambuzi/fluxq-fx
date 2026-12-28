@@ -29,42 +29,34 @@ def _make_engine() -> SignalEngine:
 class EventDrivenGatingTests(SimpleTestCase):
     def test_mtf_skipped_on_1m_close(self):
         eng = _make_engine()
-        eng._evaluate_mtf = MagicMock(return_value=[])
-        eng._evaluate_snr = MagicMock(return_value=[])
+        eng._evaluate_mode_signals = MagicMock(return_value=[])
 
         eng.evaluate("EURUSD", "both", closed_tf=60)
 
-        eng._evaluate_mtf.assert_not_called()
-        # SNR also skipped on 1M close — no new 15M/4H bar to evaluate.
-        eng._evaluate_snr.assert_not_called()
+        eng._evaluate_mode_signals.assert_not_called()
 
     def test_mtf_skipped_on_5m_close(self):
         eng = _make_engine()
-        eng._evaluate_mtf = MagicMock(return_value=[])
-        eng._evaluate_snr = MagicMock(return_value=[])
+        eng._evaluate_mode_signals = MagicMock(return_value=[])
 
         eng.evaluate("EURUSD", "both", closed_tf=300)
 
-        eng._evaluate_mtf.assert_not_called()
-        # SNR also skipped on 5M close — no new 15M/4H bar to evaluate.
-        eng._evaluate_snr.assert_not_called()
+        eng._evaluate_mode_signals.assert_not_called()
 
     def test_mtf_runs_on_1h_close(self):
         eng = _make_engine()
-        eng._evaluate_mtf = MagicMock(return_value=[])
-        eng._evaluate_snr = MagicMock(return_value=[])
+        eng._evaluate_mode_signals = MagicMock(return_value=[])
 
         eng.evaluate("EURUSD", "both", closed_tf=3600)
 
-        eng._evaluate_mtf.assert_called_once()
-        eng._evaluate_snr.assert_called_once()
+        modes = [c.args[1] for c in eng._evaluate_mode_signals.call_args_list]
+        self.assertEqual(modes, ["malysian", "Moving_averages"])
 
     def test_mtf_runs_when_closed_tf_none(self):
         eng = _make_engine()
-        eng._evaluate_mtf = MagicMock(return_value=[])
-        eng._evaluate_snr = MagicMock(return_value=[])
+        eng._evaluate_mode_signals = MagicMock(return_value=[])
 
         eng.evaluate("EURUSD", "both", closed_tf=None)
 
-        eng._evaluate_mtf.assert_called_once()
-        eng._evaluate_snr.assert_called_once()
+        modes = [c.args[1] for c in eng._evaluate_mode_signals.call_args_list]
+        self.assertEqual(modes, ["malysian", "Moving_averages"])

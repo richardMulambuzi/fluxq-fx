@@ -186,10 +186,19 @@ def _row_to_candle(
     candle_symbol = symbol.strip() if use_override else ticker
     if not candle_symbol:
         return None
+    def _get(name: str):
+        if name in row:
+            return row[name]
+        lname = name.lower()
+        for k, v in row.items():
+            if str(k).lower() == lname:
+                return v
+        return row[name]
+
     try:
         open_, high, low, close = (
-            float(row["open"]), float(row["high"]),
-            float(row["low"]), float(row["close"]),
+            float(_get("open")), float(_get("high")),
+            float(_get("low")), float(_get("close")),
         )
         candle: dict[str, Any] = {
             "symbol": candle_symbol,
@@ -305,12 +314,25 @@ def _parse(
         text = file.read()
         if isinstance(text, bytes):
             text = text.decode("utf-8")
-        lines: Iterable[str] = text.splitlines()
+        lines = text.splitlines()
+    elif isinstance(file, (str, bytes)):
+        raw = file.decode("utf-8") if isinstance(file, bytes) else file
+        if isinstance(file, str) and "\n" not in raw and len(raw) < 500:
+            try:
+                from pathlib import Path
+                p = Path(raw)
+                if p.exists():
+                    raw = p.read_text(encoding="utf-8")
+            except Exception:
+                pass
+        text = raw
+        lines = text.splitlines()
     else:
-        lines = file
+        lines = list(file)
+        text = "\n".join(str(x) for x in lines)
 
     # HistData.com ASCII: semicolon-delimited, headerless, ``YYYYMMDD HHMMSS``.
-    full_text = text if isinstance(text, str) else "\n".join(lines)
+    full_text = text
     source = getattr(file, "name", None) or "csv"
     if _is_histdata(full_text):
         candles = _parse_histdata(full_text, symbol, timeframe)
@@ -325,7 +347,7 @@ def _parse(
     fieldnames = list(reader.fieldnames or [])
     symbol_col = _find_header(fieldnames, SYMBOL_COLUMN_NAMES)
     volume_col = _find_header(fieldnames, VOLUME_COLUMN_NAMES)
-    date_col = _find_header(fieldnames, ("date",))
+    date_col = _find_header(fieldnames, ("date", "time", "datetime"))
     ds_col = _find_header(fieldnames, ("datestamp",))
     ts_col = _find_header(fieldnames, ("timestamp",))
     use_override = symbol is not None and str(symbol).strip() != ""

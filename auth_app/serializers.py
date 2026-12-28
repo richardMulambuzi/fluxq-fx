@@ -36,16 +36,18 @@ class UserSerializer(serializers.ModelSerializer):
 
 
 class LoginSerializer(serializers.Serializer):
-    """Authenticates by email + password and issues JWT token pair."""
+    """Authenticates by email/username + password and issues JWT token pair."""
 
-    email = serializers.EmailField()
+    email = serializers.CharField()  # accepts email or username
     password = serializers.CharField(write_only=True, trim_whitespace=False)
 
     def validate(self, attrs):
-        email = attrs.get('email')
+        identifier = (attrs.get('email') or '').strip()
         password = attrs.get('password')
 
-        user = User.objects.filter(email__iexact=email).first()
+        user = User.objects.filter(email__iexact=identifier).first()
+        if user is None:
+            user = User.objects.filter(username__iexact=identifier).first()
         if user is None:
             # Run the default password hasher once to reduce the timing
             # difference between an existing and a nonexistent user, which

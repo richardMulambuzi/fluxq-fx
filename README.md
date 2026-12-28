@@ -4,7 +4,7 @@ The trading backend of **FluxQ FX (FluxQ FX)**: a Django service that ingests li
 
 - Django 5.2 + Django REST Framework + drf-yasg
 - ClickHouse for ticks, candles, signals and trade history
-- cTrader Open API (Pepperstone) for market data and execution, plus a mock provider for development
+- cTrader Open API for market data and execution, plus a mock provider for development
 - Docker for deployment
 
 Web dashboard is served by Django templates in `templates/`. Platform overview: [root README](../README.md).
@@ -47,7 +47,7 @@ Supporting capabilities:
 | Trading signals | Real-time signal drafts from multi-timeframe structure, with a persisted evidence trail and human-readable explanation per signal. |
 | Market analysis | Structure, support/resistance, order blocks, fair-value gaps, liquidity, volume profile / POC, micro-structure, volatility regime, sessions and storylines. |
 | Risk management | Balance-based position sizing, dynamic SL/TP, minimum risk-to-reward floor, daily loss/trade/volume caps, spread guard, trailing stop and break-even. |
-| Broker integration | Broker abstraction layer with a Pepperstone/cTrader Open API provider and a mock provider. Market, limit and stop orders. |
+| Broker integration | Broker abstraction layer with a cTrader Open API provider and a mock provider. Market, limit and stop orders. |
 | Multi-timeframe | 1M, 5M, 15M, 30M, 1H, 4H, 1D aggregated from the base feed. |
 | Storage | ClickHouse tables for ticks, candles, signals and trade history. |
 | Realtime | Pusher channels push signal and trade updates to the dashboard. |
@@ -109,7 +109,7 @@ Django apps:
 | `signals` | Persisted signals and their lifecycle. |
 | `auth_app` | Accounts, JWT authentication, permissions. |
 | `notifications` | Email and in-app notification delivery. |
-| `bot_settings` | Per-account strategy and bot configuration. |
+| `bot_settings` | Per-account strategy and bot configuration; `views/` split into `trading.py`, `risk.py`, `candles.py`, `subscriptions.py`, `symbol_catalogue.py`, `serializers.py`. |
 | `trading_optimizer` | Gemini-assisted parameter analysis and tuning. |
 | `source` | Sphinx documentation sources. |
 | `tests` | Cross-app integration tests. |
@@ -121,12 +121,15 @@ Inside `forex/`:
 | `analysis/` | 39 modules: `signal_engine.py`, `snr_breakout.py`, `marriage.py`, `engulfing.py`, `market_structure.py`, `liquidity.py`, `order_blocks.py`, `fvg.py`, `volume_profile*.py`, `confluence_gate.py`, `quality_gate.py`, `context.py`, `sessions.py`, `storyline.py`, `signal_lifecycle.py`, `volatility.py`, `microstructure.py`, `poc.py`, and the candle/cache plumbing. |
 | `backtest/` | `engine.py` (multi-strategy simulator), `parser.py` (CSV parsing for MT4/MT5 exports and HistData), `views.py`. |
 | `broker/` | `base.py`, `factory.py`, `providers/`, `config.py`, health checks. |
-| `pepperstone/` | cTrader client, `query_worker.py` (paged history worker), `ticks_engine.py` (live feed + candle closes), `execution_engine.py`. |
+| `console/` | `pages.py` (server-rendered pages and session gate), `settings_api.py` (broker/runtime/symbols settings), `profiles_api.py` (profile and journal APIs). |
+| `ctrader/` | cTrader client, `query_worker.py` (paged history worker), `ticks_engine.py` (live feed + candle closes), `execution_engine.py`. |
+| `models/` | ORM models grouped by domain: `charts.py`, `backtests.py`, `autotrading.py`, `research.py`, `profiles.py`, `configuration.py`. |
+| `research/` | `quant.py`, `quant_api.py`, `api.py` (research endpoints), `walkforward.py`, `meta_label.py`, `model_policy.py`, `metrics.py`, `preprocessing.py`, `ict_features.py`, `cost_model.py`, `data_qa.py`. |
+| `trading/` | `autotrade.py`, `risk_manager.py`, `mtf_strategy.py`. |
 | `sim/` | Cost models and reward/risk shaping used by measurement and simulation. |
+| `sync/`, `clickhouse/`, `market_api/`, `retention/` | Tick sync engine, ClickHouse access/schema, market-data and volume-profile APIs, retention tooling. |
 | `management/commands/` | CLI surface — see [Management commands](#6-management-commands). |
-| `walkforward.py` | Cost-aware replay with walk-forward folds. |
-| `risk_manager.py` | Position sizing, caps and spread guard. |
-| `mtf_strategy.py`, `realtime.py`, `metrics.py`, `health.py`, `streams`, `urls.py`, `swagger.py`. |
+| `common.py`, `runtime_env.py`, `realtime.py`, `metrics.py`, `health.py`, `swagger.py`, `urls.py` | Shared helpers, runtime env overlay, Pusher broadcast, cross-domain metrics, health check, OpenAPI, URL routing. |
 
 ---
 
@@ -164,14 +167,14 @@ All configuration is environment based (`.env`). Nothing is committed — `.env`
 |----------|---------|
 | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS` | Django and CORS configuration |
 | `PRIVATE_KEY_CONTENT` | JWT signing key |
-| `TRADING_PROVIDER` | `pepperstone` or `mock` (default `mock`) |
+| `TRADING_PROVIDER` | `ctrader` or `mock` (default `mock`) |
 | `TRADING_MODE` | `demo`, `paper` or `live`. `live` must be opted into explicitly. |
 | `TRADING_SYMBOLS`, `TRADING_ASSETS` | Instruments traded |
 | `TIMEFRAMES` | Timeframe map, e.g. `{"Day":86400,"4H":14400,"1H":3600,"30M":1800,"15M":900,"5M":300,"1M":60}` |
 
 **Broker**
 
-`PEPPERSTONE_CLIENT_ID`, `PEPPERSTONE_CLIENT_SECRET`, `PEPPERSTONE_ACCESS_TOKEN`, `PEPPERSTONE_REFRESH_TOKEN`, `PEPPERSTONE_ACCOUNT_ID`.
+`CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_ACCESS_TOKEN`, `CTRADER_REFRESH_TOKEN`, `CTRADER_ACCOUNT_ID`, `CTRADER_ENVIRONMENT`. Legacy `PEPPERSTONE_*` names are accepted as fallbacks.
 
 **Storage**
 
@@ -294,7 +297,7 @@ XAUUSD at a $0.30/oz spread: 2023 **+0.128R**, 2024 **+0.290R**, Jun 2025 **+0.3
 
 ## 9. Risk management
 
-`forex/risk_manager.py` sits between a confirmed signal and the broker:
+`forex/trading/risk_manager.py` sits between a confirmed signal and the broker:
 
 - Position size derived from account balance and the risk percentage per trade.
 - Stop-loss and take-profit applied to every order; a minimum risk-to-reward floor rejects setups with no room.

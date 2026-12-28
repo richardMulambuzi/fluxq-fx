@@ -24,7 +24,7 @@ from typing import Any, Optional
 logger = logging.getLogger("forex.analysis.context")
 
 # Timeframes (seconds) used for the multi-timeframe structure-bias map.
-MTF_TIMEFRAMES: tuple[int, ...] = (60, 300, 900, 3600, 14400, 86400)
+MTF_TIMEFRAMES: tuple[int, ...] = (60, 300, 900, 1800, 3600, 14400, 86400)
 
 
 @dataclass
@@ -77,6 +77,7 @@ class MarketContextState:
     volatility_regime: str = "NORMAL"
 
     multi_timeframe_context: dict = field(default_factory=dict)
+    ict_features: dict = field(default_factory=dict)
 
     active_strategy_states: dict = field(default_factory=dict)
     candidate_setups: list = field(default_factory=list)

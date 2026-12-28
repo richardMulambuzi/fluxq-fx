@@ -1,5 +1,5 @@
 """
-QA Gate 2 — endpoint tests for the Pepperstone pipeline views.
+QA Gate 2 — endpoint tests for the cTrader pipeline views.
 
 Covers the endpoints NOT exercised by forex/tests.py (auth-engineer's file):
 
@@ -355,8 +355,8 @@ class TradeValidationAndRiskTests(EndpointBase):
                 "forex.ticks_views.get_recent_ticks",
                 return_value=[{"spread": 5.0, "bid": 1.1, "ask": 1.15}],
             ),
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=0.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=0.0),
         ):
             resp = self._post(TRADE_PAYLOAD)
         self.assertEqual(resp.status_code, 200)
@@ -371,8 +371,8 @@ class TradeValidationAndRiskTests(EndpointBase):
                 "forex.ticks_views.get_recent_ticks",
                 return_value=[{"spread": 0.1, "bid": 1.1, "ask": 1.1001}],
             ),
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=-5000.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=-5000.0),
         ):
             resp = self._post(TRADE_PAYLOAD)
         self.assertEqual(resp.status_code, 200)
@@ -387,8 +387,8 @@ class TradeValidationAndRiskTests(EndpointBase):
                 "forex.ticks_views.get_recent_ticks",
                 return_value=[{"spread": 0.1, "bid": 1.1, "ask": 1.1001}],
             ),
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=0.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=0.0),
             mock.patch(
                 "forex.ticks_views.TradingProviderFactory.get_active",
                 side_effect=RuntimeError("secret-executor-detail"),
@@ -410,8 +410,8 @@ class TradeValidationAndRiskTests(EndpointBase):
                 "forex.ticks_views.get_recent_ticks",
                 return_value=[{"spread": 0.1, "bid": 1.1, "ask": 1.1001}],
             ),
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=0.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=0.0),
             mock.patch(
                 "forex.ticks_views.TradingProviderFactory.get_active",
                 side_effect=BrokerError(
@@ -431,7 +431,7 @@ class TradeValidationAndRiskTests(EndpointBase):
         from forex.broker.models import BrokerOrder, OrderSide, OrderStatus
 
         order = BrokerOrder(
-            provider="pepperstone",
+            provider="ctrader",
             external_order_id="999",
             account_id="5327660",
             symbol="EURUSD",
@@ -448,8 +448,8 @@ class TradeValidationAndRiskTests(EndpointBase):
                 "forex.ticks_views.get_recent_ticks",
                 return_value=[{"spread": 0.1, "bid": 1.1, "ask": 1.1001}],
             ),
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=0.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=0.0),
             mock.patch(
                 "forex.ticks_views.TradingProviderFactory.get_active"
             ) as m_factory,

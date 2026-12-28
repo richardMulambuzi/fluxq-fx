@@ -5,7 +5,7 @@ Run:
     myvenv/bin/python manage.py test forex.tests.test_retest
 
 Also keep green:
-    forex.pepperstone  (58)
+    forex.ctrader  (58)
     forex.test_mtf_strategy  (17)
     forex.tests.test_signal_dedup  (6)
     forex.tests.test_event_driven  (4)

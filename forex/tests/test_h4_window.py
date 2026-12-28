@@ -1,5 +1,5 @@
 """
-Tests for the strict 300-bar H4 window (``forex.pepperstone.h4_window``).
+Tests for the strict 300-bar H4 window (``forex.ctrader.h4_window``).
 
 These lock the four "Latest IN, Last OUT" eviction rules, the 300-bar
 invariant, the integrity pipeline (validate -> gap-fill -> quarantine -> sweep)
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
-from forex.pepperstone.h4_window import (
+from forex.ctrader.h4_window import (
     BACKFILL_CAL_DAYS,
     H4_BARS_PER_TRADING_DAY,
     H4_SECONDS,

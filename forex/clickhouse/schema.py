@@ -1,13 +1,13 @@
 """
 ClickHouse schema management and query helpers for the provider-aware tick
-pipeline (pepperstone / mock).
+pipeline (ctrader / mock).
 
 Tables are created idempotently (``CREATE TABLE IF NOT EXISTS``) and every DDL
 failure - including the verified ``ACCESS_DENIED`` (error 497) on the ``admin``
 user - is logged and swallowed so the API never crashes over schema issues.
 
 Provider awareness:
-    Both tables carry a ``provider String`` column (default ``'pepperstone'``)
+    Both tables carry a ``provider String`` column (default ``'ctrader'``)
     so market data from multiple brokers can coexist in one table and be
     filtered independently. Fresh tables are created with the column in the
     DDL; pre-existing tables are upgraded idempotently in ``ensure_schema``
@@ -55,7 +55,7 @@ FVG_TABLE = os.environ.get("CLICKHOUSE_FVG_TABLE", "default.fair_value_gaps")
 
 # Default provider applied to legacy rows and fresh DDL columns. Matches the
 # canonical ProviderName values in ``forex.broker.models``.
-DEFAULT_PROVIDER = "pepperstone"
+DEFAULT_PROVIDER = "ctrader"
 
 # ---------------------------------------------------------------------------
 # DDL (idempotent; ReplacingMergeTree deduplicates on full-row replacement)
@@ -526,7 +526,8 @@ def insert_candle_batch(client, candles: list[dict]) -> None:
 
 
 def get_candles_from_ch(
-    client, symbol: str, timeframe: int, limit: int = 200
+    client, symbol: str, timeframe: int, limit: int = 200,
+    skip_gap_filled: bool = False,
 ) -> list[dict]:
     """
     Return the most recent ``limit`` closed candles for ``symbol`` at
@@ -536,13 +537,14 @@ def get_candles_from_ch(
     on-the-fly by bucketing 1m candles via ClickHouse SQL.
     Returns ``[]`` on any error (best-effort, never crashes caller).
     """
+    gap_filter = "AND gap_filled = 0 " if skip_gap_filled else ""
     if timeframe == 60:
         sql = (
             f"SELECT symbol, timeframe, open_time, close_time, "
             f"open, high, low, close, volume_ticks, gap_filled "
             f"FROM {CANDLES_TABLE} "
             f"WHERE symbol = {{sym:String}} AND timeframe = 60 "
-            f"AND is_closed = 1 "
+            f"AND is_closed = 1 {gap_filter}"
             f"ORDER BY open_time DESC "
             f"LIMIT {{lim:UInt32}}"
         )
@@ -570,7 +572,7 @@ def get_candles_from_ch(
         "min(low) AS low, argMax(close, open_time) AS close, "
         "sum(volume_ticks) AS volume_ticks "
         f"FROM {CANDLES_TABLE} "
-        "WHERE symbol = {sym:String} AND timeframe = 60 AND is_closed = 1 "
+        f"WHERE symbol = {{sym:String}} AND timeframe = 60 AND is_closed = 1 {gap_filter}"
         "GROUP BY bucket ORDER BY bucket DESC LIMIT {lim:UInt32}"
     )
     try:
@@ -767,7 +769,7 @@ def insert_ticks_batch(client, rows) -> None:
     * provider-aware (preferred): ``(provider, symbol, bid, ask, spread,
       digits, datetime_ms)``
     * legacy: ``(symbol, bid, ask, spread, digits, datetime_ms)`` - the
-      provider defaults to ``"pepperstone"`` (``DEFAULT_PROVIDER``).
+      provider defaults to ``"ctrader"`` (``DEFAULT_PROVIDER``).
 
     ``datetime_ms`` may be an epoch-millisecond int/float or a ``datetime``;
     epoch-millisecond values are converted to timezone-aware UTC datetimes so
@@ -957,3 +959,52 @@ def get_daily_pnl(
             "Could not compute daily PnL for account %s: %s", account_id, e
         )
         return 0.0
+
+
+def get_captured_spreads(
+    client,
+    symbol: str,
+    start_time,
+    end_time,
+    provider: str | None = None,
+    limit: int = 100000,
+) -> list[dict]:
+    where = (
+        "symbol = {sym:String} "
+        "AND timestamp >= {start:DateTime} "
+        "AND timestamp <= {end:DateTime}"
+    )
+    parameters: dict[str, object] = {
+        "sym": symbol,
+        "start": start_time,
+        "end": end_time,
+        "lim": max(1, min(int(limit), 100000)),
+    }
+    if provider:
+        where += " AND provider = {prov:String}"
+        parameters["prov"] = provider
+    sql = (
+        f"SELECT toUnixTimestamp(toStartOfInterval(timestamp, INTERVAL 1 MINUTE)) AS ts, "
+        f"avg(spread) AS spread_pips, count() AS samples "
+        f"FROM {TICKS_TABLE} "
+        f"WHERE {where} "
+        f"GROUP BY ts ORDER BY ts ASC LIMIT {{lim:UInt32}}"
+    )
+    try:
+        result = client.query(sql, parameters=parameters)
+    except Exception as e:  # noqa: BLE001 - best-effort read, never crash
+        logger.warning(
+            "Could not read captured spreads for %s from `%s`: %s",
+            symbol,
+            TICKS_TABLE,
+            e,
+        )
+        return []
+    return [
+        {
+            "timestamp": float(row[0]),
+            "spread_pips": float(row[1]) if row[1] is not None else None,
+            "samples": int(row[2] or 0),
+        }
+        for row in result.result_set
+    ]

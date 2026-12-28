@@ -204,19 +204,19 @@ class EnsureSchemaTests(SimpleTestCase):
     def test_creates_all_tables(self):
         client = FakeClient()
         schema.ensure_schema(client)
-        # 4 tables in loop (ticks, trade_history, signals_v2, fvg) each get CREATE + provider ALTER
-        # candles table handled by ensure_candle_schema (migration + TTL + provider)
-        # Verify all 5 tables have CREATE commands
+        # 5 tables in loop (ticks, trade_history, signals_v2, fvg, userdetails)
+        # each get CREATE + provider ALTER; candles is handled by ensure_candle_schema.
         create_commands = [c for c in client.commands if c.strip().upper().startswith("CREATE TABLE")]
-        self.assertEqual(len(create_commands), 5)
+        self.assertEqual(len(create_commands), 6)
         created_tables = set()
         for cmd in create_commands:
             for table in (schema.TICKS_TABLE, schema.TRADE_HISTORY_TABLE, schema.CANDLES_TABLE,
-                          schema.SIGNALS_V2_TABLE, schema.FVG_TABLE):
+                          schema.SIGNALS_V2_TABLE, schema.FVG_TABLE, "userdetails"):
                 if table in cmd:
                     created_tables.add(table)
         self.assertEqual(created_tables, {schema.TICKS_TABLE, schema.TRADE_HISTORY_TABLE,
-                                           schema.CANDLES_TABLE, schema.SIGNALS_V2_TABLE, schema.FVG_TABLE})
+                                           schema.CANDLES_TABLE, schema.SIGNALS_V2_TABLE,
+                                           schema.FVG_TABLE, "userdetails"})
         # TTL ALTER on ticks table should be present
         ttl_commands = [c for c in client.commands if "MODIFY TTL" in c.upper()]
         self.assertTrue(any(schema.TICKS_TABLE in c for c in ttl_commands))
@@ -228,7 +228,7 @@ class EnsureSchemaTests(SimpleTestCase):
         )
         # Must not raise — the API keeps booting without the grant.
         schema.ensure_schema(client)
-        self.assertEqual(client.command.call_count, 11)
+        self.assertEqual(client.command.call_count, 13)
 
     def test_generic_ddl_failure_is_swallowed(self):
         client = FakeClient()

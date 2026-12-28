@@ -47,7 +47,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--symbols", nargs="*",
             help="Symbols to backfill. Default: CH `symbols` table, then "
-                 "TRADING_SYMBOLS / PEPPERSTONE_SYMBOLS env.",
+                 "TRADING_SYMBOLS / CTRADER_SYMBOLS env.",
         )
         parser.add_argument(
             "--days", type=int, default=90,
@@ -138,7 +138,7 @@ class Command(BaseCommand):
 
     # ------------------------------------------------------------------
     def _resolve_symbols(self) -> list[str]:
-        """CH `symbols` table first, then TRADING_SYMBOLS / PEPPERSTONE_SYMBOLS."""
+        """CH `symbols` table first, then TRADING_SYMBOLS / CTRADER_SYMBOLS."""
         try:
             from forex.clickhouse.connection import get_clickhouse_client
             client = get_clickhouse_client()
@@ -151,8 +151,10 @@ class Command(BaseCommand):
         except Exception as exc:  # noqa: BLE001 — fall through to env
             logger.debug("CH symbols read failed: %s", exc)
         import os
-        raw = os.environ.get("TRADING_SYMBOLS") or os.environ.get(
-            "PEPPERSTONE_SYMBOLS", ""
+        raw = (
+            os.environ.get("TRADING_SYMBOLS")
+            or os.environ.get("CTRADER_SYMBOLS")
+            or os.environ.get("PEPPERSTONE_SYMBOLS", "")
         )
         return [s.strip().upper() for s in raw.split(",") if s.strip()]
 

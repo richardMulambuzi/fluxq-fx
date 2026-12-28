@@ -17,7 +17,7 @@ from unittest import mock
 
 from django.test import SimpleTestCase
 
-from forex.risk_manager import RiskManager
+from forex.trading.risk_manager import RiskManager
 
 
 class RiskManagerSpreadGateTests(SimpleTestCase):
@@ -33,8 +33,8 @@ class RiskManagerSpreadGateTests(SimpleTestCase):
 
     def test_spread_within_limit_allows_trade(self):
         with (
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=0.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=0.0),
         ):
             allowed, reason = self.manager.is_trading_allowed(0.1)
         self.assertTrue(allowed)
@@ -43,16 +43,16 @@ class RiskManagerSpreadGateTests(SimpleTestCase):
     def test_spread_at_exact_limit_allows_trade(self):
         # Boundary: <= max is allowed (inclusive).
         with (
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=0.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=0.0),
         ):
             allowed, _ = self.manager.is_trading_allowed(0.3)
         self.assertTrue(allowed)
 
     def test_spread_above_limit_blocks_trade(self):
         with (
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=0.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=0.0),
         ):
             allowed, reason = self.manager.is_trading_allowed(0.31)
         self.assertFalse(allowed)
@@ -61,8 +61,8 @@ class RiskManagerSpreadGateTests(SimpleTestCase):
     def test_spread_gate_short_circuits_before_pnl_read(self):
         # When the spread gate fails, get_daily_pnl must NOT be called.
         with (
-            mock.patch("forex.risk_manager.get_clickhouse_client") as m_client,
-            mock.patch("forex.risk_manager.get_daily_pnl") as m_pnl,
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client") as m_client,
+            mock.patch("forex.trading.risk_manager.get_daily_pnl") as m_pnl,
         ):
             allowed, _ = self.manager.is_trading_allowed(5.0)
         self.assertFalse(allowed)
@@ -84,8 +84,8 @@ class RiskManagerDrawdownGateTests(SimpleTestCase):
     def test_pnl_at_loss_budget_blocks_trade(self):
         # PnL == -1000.0 is at the budget -> blocked (>= comparison).
         with (
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=-1000.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=-1000.0),
         ):
             allowed, reason = self.manager.is_trading_allowed(0.1)
         self.assertFalse(allowed)
@@ -94,24 +94,24 @@ class RiskManagerDrawdownGateTests(SimpleTestCase):
 
     def test_pnl_beyond_loss_budget_blocks_trade(self):
         with (
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=-1500.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=-1500.0),
         ):
             allowed, _ = self.manager.is_trading_allowed(0.1)
         self.assertFalse(allowed)
 
     def test_pnl_within_budget_allows_trade(self):
         with (
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=-999.99),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=-999.99),
         ):
             allowed, _ = self.manager.is_trading_allowed(0.1)
         self.assertTrue(allowed)
 
     def test_positive_pnl_allows_trade(self):
         with (
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=250.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=250.0),
         ):
             allowed, _ = self.manager.is_trading_allowed(0.1)
         self.assertTrue(allowed)
@@ -120,8 +120,8 @@ class RiskManagerDrawdownGateTests(SimpleTestCase):
         # get_daily_pnl returns 0.0 on ClickHouse failure (best-effort) —
         # an outage must not freeze the firm out of the market.
         with (
-            mock.patch("forex.risk_manager.get_clickhouse_client"),
-            mock.patch("forex.risk_manager.get_daily_pnl", return_value=0.0),
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+            mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=0.0),
         ):
             allowed, reason = self.manager.is_trading_allowed(0.1)
         self.assertTrue(allowed)
@@ -129,8 +129,8 @@ class RiskManagerDrawdownGateTests(SimpleTestCase):
 
     def test_account_id_forwarded_to_pnl_query(self):
         with (
-            mock.patch("forex.risk_manager.get_clickhouse_client") as m_client,
-            mock.patch("forex.risk_manager.get_daily_pnl") as m_pnl,
+            mock.patch("forex.trading.risk_manager.get_clickhouse_client") as m_client,
+            mock.patch("forex.trading.risk_manager.get_daily_pnl") as m_pnl,
         ):
             m_pnl.return_value = 0.0
             self.manager.is_trading_allowed(0.1)
@@ -150,10 +150,10 @@ class RiskManagerConfigTests(SimpleTestCase):
         # Module constants are resolved from the environment at import time;
         # the constructor falls back to them when no explicit value is passed.
         with (
-            mock.patch("forex.risk_manager.RISK_STARTING_BALANCE", 100000.0),
-            mock.patch("forex.risk_manager.RISK_MAX_DAILY_LOSS_PCT", 0.01),
-            mock.patch("forex.risk_manager.RISK_MAX_SPREAD_PIPS", 0.5),
-            mock.patch("forex.risk_manager.RISK_ACCOUNT_ID", 42),
+            mock.patch("forex.trading.risk_manager.RISK_STARTING_BALANCE", 100000.0),
+            mock.patch("forex.trading.risk_manager.RISK_MAX_DAILY_LOSS_PCT", 0.01),
+            mock.patch("forex.trading.risk_manager.RISK_MAX_SPREAD_PIPS", 0.5),
+            mock.patch("forex.trading.risk_manager.RISK_ACCOUNT_ID", 42),
         ):
             manager = RiskManager()
         self.assertEqual(manager.starting_balance, 100000.0)

@@ -4,7 +4,7 @@ import time
 
 from django.core.management.base import BaseCommand
 
-from forex.autotrade import AutoTradeConfig, run_once
+from forex.trading.autotrade import AutoTradeConfig, run_once
 
 
 class Command(BaseCommand):

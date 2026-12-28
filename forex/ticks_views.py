@@ -1,5 +1,5 @@
 """
-Pepperstone pipeline API endpoints (JWT-protected).
+cTrader pipeline API endpoints (JWT-protected).
 
 All endpoints require a valid Bearer token (global DRF default is
 ``IsAuthenticated``; it is also declared explicitly per view for clarity).
@@ -34,10 +34,10 @@ from .broker.errors import BrokerError
 from .broker.factory import TradingProviderFactory
 from .clickhouse.connection import get_clickhouse_client
 from .clickhouse.schema import get_ohlc_bars, get_recent_ticks, insert_ticks_batch
-from .mtf_strategy import MultiTimeframeStrategy, TIMEFRAMES, SMA_PERIOD
+from forex.trading.mtf_strategy import MultiTimeframeStrategy, TIMEFRAMES, SMA_PERIOD
 from .permissions import IsStaffOrServiceAccount
 from .realtime import broadcast_tick
-from .risk_manager import RiskManager
+from forex.trading.risk_manager import RiskManager
 
 logger = logging.getLogger("forex.ticks")
 

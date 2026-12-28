@@ -1,5 +1,5 @@
 """
-Authz hardening tests for the Pepperstone pipeline endpoints (auth-engineer).
+Authz hardening tests for the cTrader pipeline endpoints (auth-engineer).
 
 Covers Security Gate 1 remediation:
 
@@ -64,14 +64,14 @@ def _mock_trade_pipeline():
             "forex.ticks_views.get_recent_ticks",
             return_value=[{"spread": 0.1, "bid": 1.1050, "ask": 1.1052}],
         ),
-        mock.patch("forex.risk_manager.get_clickhouse_client"),
-        mock.patch("forex.risk_manager.get_daily_pnl", return_value=0.0),
-        # Patch where pepperstone.py actually uses the name (it does
+        mock.patch("forex.trading.risk_manager.get_clickhouse_client"),
+        mock.patch("forex.trading.risk_manager.get_daily_pnl", return_value=0.0),
+        # Patch where ctrader.py actually uses the name (it does
         # `from ...execution_engine import TradeExecutor` at import time, so
         # patching execution_engine.TradeExecutor is a no-op). The real
         # executor is one-shot per process (Twisted reactor) — running it
         # here after broker tests consumed it would fail.
-        mock.patch("forex.broker.providers.pepperstone.TradeExecutor") as m_exec,
+        mock.patch("forex.broker.providers.ctrader.TradeExecutor") as m_exec,
     ):
         m_exec.return_value.execute_order.return_value = {
             "status": "success",

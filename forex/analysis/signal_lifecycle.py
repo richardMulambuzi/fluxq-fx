@@ -28,6 +28,7 @@ SCHEMA_VERSION = "1.0"
 # v1 envelope mappings (flat Signal → nested versioned envelope).
 _SIGNAL_TYPE_BY_STRATEGY: dict[str, str] = {
     "malysian": "price_breakout",
+    "snr": "price_breakout",
     "moving_averages": "trend_continuation",
 }
 
@@ -61,7 +62,7 @@ V1_PRECISION_BY_SYMBOL: dict[str, int] = {
 def instrument_for_symbol(symbol: str) -> dict[str, object]:
     """Map a trading symbol to the v1 instrument block (pure).
 
-    FX (e.g. XAUUSD/EURUSD): symbol as-is, exchange "pepperstone",
+    FX (e.g. XAUUSD/EURUSD): symbol as-is, exchange "ctrader",
     coin = base currency (XAUUSD → XAU, EURUSD → EUR).
     Crypto (e.g. BTCUSDT): coin = base (BTC), exchange "binance".
     """
@@ -71,9 +72,9 @@ def instrument_for_symbol(symbol: str) -> dict[str, object]:
         exchange = "binance"
     elif sym.endswith("USD"):
         base = sym[:-len("USD")] or sym
-        exchange = "pepperstone"
+        exchange = "ctrader"
     else:
-        base, exchange = sym, "pepperstone"
+        base, exchange = sym, "ctrader"
     precision = V1_PRECISION_BY_SYMBOL.get(sym, 2 if exchange == "binance" else 5)
     return {"coin": base, "symbol": sym, "exchange": exchange, "precision": precision}
 
@@ -221,6 +222,15 @@ class Signal:
     transitions: list[Transition] = field(default_factory=list)
     combined: bool = False
     source_strategies: list[str] = field(default_factory=list)
+    # orthogonal taxonomy (optional, backward compatible)
+    strength_axis: str = ""      # strong|medium|weak
+    trend_axis: str = ""         # with_trend|counter_trend|neutral
+    lifecycle_axis: str = ""     # pending|confirmed|invalidated|expired|decayed
+    action: str = "entry"
+    execution_intent: str = ""   # market|limit|stop|stop_limit
+    consensus: str = ""
+    novelty: str = "fresh"
+    tradability: str = "tradeable"
 
     @staticmethod
     def classify_strength(confidence: float) -> str:
@@ -265,6 +275,14 @@ class Signal:
             "strength": self.strength or Signal.classify_strength(self.confidence_score),
             "combined": self.combined,
             "source_strategies": list(self.source_strategies),
+            "strength_axis": self.strength_axis,
+            "trend_axis": self.trend_axis,
+            "lifecycle_axis": self.lifecycle_axis,
+            "action": self.action,
+            "execution_intent": self.execution_intent,
+            "consensus": self.consensus,
+            "novelty": self.novelty,
+            "tradability": self.tradability,
         }
 
     def to_dict_v1(self) -> dict[str, Any]:
@@ -362,6 +380,20 @@ class SignalLifecycleManager:
         self._max_active = max_active
         self._signals: dict[str, Signal] = {}  # signal_id → Signal
         self._recent_events: list[dict] = []
+        self._lock = __import__("threading").RLock()
+        for _name in ("create", "find_active_setup", "transition", "get_active", "get_by_id", "get_recent_events", "expire_stale", "update_trailing_stop", "reset"):
+            _fn = getattr(self, _name, None)
+            if _fn is not None and not getattr(_fn, "_locked", False):
+                setattr(self, _name, self._wrap_locked(_fn))
+
+    def _wrap_locked(self, fn):
+        lock = self._lock
+        def wrapped(*a, **kw):
+            with lock:
+                return fn(*a, **kw)
+        wrapped._locked = True
+        wrapped.__name__ = getattr(fn, "__name__", "wrapped")
+        return wrapped
 
     def create(
         self,

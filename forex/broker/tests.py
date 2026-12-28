@@ -10,15 +10,15 @@ Covers, in order:
 * ``forex.broker.factory``    — provider registry, cached singleton, switching.
 * ``forex.broker.providers.mock`` — behavioral tests of the in-process
   simulator (balances, ticks, candles, orders, positions, trades, fail modes).
-* ``forex.broker.providers.pepperstone`` — graceful AUTHENTICATION_ERROR path
-  when ``PEPPERSTONE_*`` env vars are unset (no real subprocess spawned).
+* ``forex.broker.providers.ctrader`` — graceful AUTHENTICATION_ERROR path
+  when ``CTRADER_*`` env vars are unset (no real subprocess spawned).
 * ``forex.broker.health``     — :class:`ProviderHealthMonitor` tracking,
   heuristic status degradation and ISO-8601 serialization.
 
 All tests are pure-unit: they use :class:`django.test.SimpleTestCase` and never
 touch the database, live broker connections, the cTrader SDK reactor, or
 ClickHouse. External transports are intercepted with ``unittest.mock``:
-Pepperstone's ``subprocess.run`` is patched — never a real worker process.
+cTrader's ``subprocess.run`` is patched — never a real worker process.
 
 Environment handling: ``setUp`` strips every trading-related env var so each
 test starts from a deterministic baseline; ``tearDown`` restores the original
@@ -42,7 +42,7 @@ from django.test import SimpleTestCase
 
 from forex.broker.base import CANDLE_TIMEFRAMES, TradingProvider
 from forex.broker.config import (
-    PEPPERSTONE_REQUIRED_ENV,
+    CTRADER_REQUIRED_ENV,
     ProviderConfig,
     TradingConfig,
 )
@@ -67,7 +67,7 @@ from forex.broker.models import (
     TradingMode,
 )
 from forex.broker.providers.mock import MockProvider
-from forex.broker.providers.pepperstone import PepperstoneProvider
+from forex.broker.providers.ctrader import CtraderProvider
 
 # ---------------------------------------------------------------------------
 # Test environment helpers
@@ -78,18 +78,29 @@ from forex.broker.providers.pepperstone import PepperstoneProvider
 _ENV_KEYS = (
     "TRADING_PROVIDER",
     "TRADING_MODE",
+    "CTRADER_CLIENT_ID",
+    "CTRADER_CLIENT_SECRET",
+    "CTRADER_ACCESS_TOKEN",
+    "CTRADER_REFRESH_TOKEN",
+    "CTRADER_ACCOUNT_ID",
+    "CTRADER_ENVIRONMENT",
+    "CTRADER_ENV_PATH",
+    "CTRADER_TOKEN_URL",
     "PEPPERSTONE_CLIENT_ID",
     "PEPPERSTONE_CLIENT_SECRET",
     "PEPPERSTONE_ACCESS_TOKEN",
     "PEPPERSTONE_REFRESH_TOKEN",
     "PEPPERSTONE_ACCOUNT_ID",
-    "PEPPERSTONE_ENV_PATH",
-    "PEPPERSTONE_TOKEN_URL",
+    "PEPPERSTONE_ENVIRONMENT",
     "MOCK_FAIL_MODE",
 )
 
-# Explicit "credentials unset" environment for the Pepperstone provider tests.
-_EMPTY_PEPPERSTONE_ENV = {
+# Explicit "credentials unset" environment for the cTrader provider tests.
+_EMPTY_CTRADER_ENV = {
+    "CTRADER_CLIENT_ID": "",
+    "CTRADER_CLIENT_SECRET": "",
+    "CTRADER_ACCESS_TOKEN": "",
+    "CTRADER_REFRESH_TOKEN": "",
     "PEPPERSTONE_CLIENT_ID": "",
     "PEPPERSTONE_CLIENT_SECRET": "",
     "PEPPERSTONE_ACCESS_TOKEN": "",
@@ -108,11 +119,11 @@ class _BrokerTestCase(SimpleTestCase):
         for key in _ENV_KEYS:
             os.environ.pop(key, None)
         # Sandbox any token persist: refresh_access_token(persist=True)
-        # resolves PEPPERSTONE_ENV_PATH, so point it at a throwaway dir —
+        # resolves CTRADER_ENV_PATH, so point it at a throwaway dir —
         # a test run can never overwrite the real project .env.
         self._tmpdir = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmpdir.cleanup)
-        os.environ["PEPPERSTONE_ENV_PATH"] = str(
+        os.environ["CTRADER_ENV_PATH"] = str(
             Path(self._tmpdir.name) / "test.env"
         )
         TradingProviderFactory.reset()
@@ -191,12 +202,13 @@ class ModelsTests(_BrokerTestCase):
     NOW = datetime(2026, 8, 19, 12, 0, 0, tzinfo=timezone.utc)
 
     def test_enums_have_expected_values(self) -> None:
-        self.assertEqual(ProviderName.PEPPERSTONE.value, "pepperstone")
+        self.assertEqual(ProviderName.CTRADER.value, "ctrader")
+        self.assertEqual(ProviderName.PEPPERSTONE, ProviderName.CTRADER)
         self.assertEqual(ProviderName.MOCK.value, "mock")
         # Exact membership: the provider registry is closed — no retired
         # provider may reappear without an explicit contract change.
         self.assertEqual(
-            [name.value for name in ProviderName], ["pepperstone", "mock"]
+            [name.value for name in ProviderName], ["ctrader", "mock"]
         )
 
         self.assertEqual(TradingMode.DEMO.value, "demo")
@@ -413,7 +425,7 @@ class ModelsTests(_BrokerTestCase):
             status=AccountStatus.ACTIVE,
         )
         other = BrokerAccount(
-            provider="pepperstone",
+            provider="ctrader",
             account_id="acc-1",
             account_type="demo",
             currency="USD",
@@ -433,17 +445,17 @@ class BrokerErrorTests(_BrokerTestCase):
     def test_to_dict_shape(self) -> None:
         error = BrokerError(
             BrokerErrorCode.AUTHENTICATION_ERROR,
-            "Pepperstone API token not configured",
-            provider="pepperstone",
-            details={"missing": ["PEPPERSTONE_ACCESS_TOKEN"]},
+            "cTrader API token not configured",
+            provider="ctrader",
+            details={"missing": ["CTRADER_ACCESS_TOKEN"]},
         )
         self.assertEqual(
             error.to_dict(),
             {
                 "error": "authentication_error",
-                "message": "Pepperstone API token not configured",
-                "provider": "pepperstone",
-                "details": {"missing": ["PEPPERSTONE_ACCESS_TOKEN"]},
+                "message": "cTrader API token not configured",
+                "provider": "ctrader",
+                "details": {"missing": ["CTRADER_ACCESS_TOKEN"]},
             },
         )
 
@@ -526,32 +538,32 @@ class TradingConfigTests(_BrokerTestCase):
         config = TradingConfig.from_env()
         self.assertEqual(config.validate_credentials("mock"), (True, []))
 
-    def test_validate_credentials_pepperstone_missing_env_lists_names(self) -> None:
-        config = TradingConfig.from_env()  # PEPPERSTONE_* removed by setUp
-        valid, errors = config.validate_credentials("pepperstone")
+    def test_validate_credentials_ctrader_missing_env_lists_names(self) -> None:
+        config = TradingConfig.from_env()  # CTRADER_* removed by setUp
+        valid, errors = config.validate_credentials("ctrader")
         self.assertFalse(valid)
-        self.assertEqual(len(errors), len(PEPPERSTONE_REQUIRED_ENV))
+        self.assertEqual(len(errors), len(CTRADER_REQUIRED_ENV))
         joined = " ".join(errors)
-        for name in PEPPERSTONE_REQUIRED_ENV:
+        for name in CTRADER_REQUIRED_ENV:
             self.assertIn(name, joined)
 
-    def test_validate_credentials_pepperstone_placeholders(self) -> None:
+    def test_validate_credentials_ctrader_placeholders(self) -> None:
         with patch.dict(
             os.environ,
             {
-                "PEPPERSTONE_CLIENT_ID": "your_client_id",
-                "PEPPERSTONE_CLIENT_SECRET": "your_client_secret",
-                "PEPPERSTONE_ACCESS_TOKEN": "your_access_token",
+                "CTRADER_CLIENT_ID": "your_client_id",
+                "CTRADER_CLIENT_SECRET": "your_client_secret",
+                "CTRADER_ACCESS_TOKEN": "your_access_token",
             },
             clear=False,
         ):
             config = TradingConfig.from_env()
-            valid, errors = config.validate_credentials("pepperstone")
+            valid, errors = config.validate_credentials("ctrader")
         self.assertFalse(valid)
         self.assertTrue(any("placeholder" in error for error in errors))
         # Errors reference env var NAMES, never the placeholder values.
         joined = " ".join(errors)
-        for name in PEPPERSTONE_REQUIRED_ENV:
+        for name in CTRADER_REQUIRED_ENV:
             self.assertIn(name, joined)
         self.assertNotIn("your_access_token", joined)
 
@@ -567,8 +579,8 @@ class TradingConfigTests(_BrokerTestCase):
         self.assertIsNotNone(mock_cfg)
         self.assertEqual(mock_cfg.name, "mock")
         self.assertTrue(mock_cfg.credentials_valid)
-        pepperstone_cfg = config.get_provider("pepperstone")
-        self.assertEqual(pepperstone_cfg.requires, list(PEPPERSTONE_REQUIRED_ENV))
+        ctrader_cfg = config.get_provider("ctrader")
+        self.assertEqual(ctrader_cfg.requires, list(CTRADER_REQUIRED_ENV))
         self.assertIsNone(config.get_provider("not-a-provider"))
 
     def test_provider_config_defaults(self) -> None:
@@ -595,8 +607,8 @@ class TradingConfigTests(_BrokerTestCase):
         )
 
     def test_safety_check_live_invalid_active_provider_credentials(self) -> None:
-        # PEPPERSTONE_* env vars are removed by setUp -> credentials invalid.
-        config = TradingConfig(active_provider="pepperstone", mode=TradingMode.LIVE)
+        # CTRADER_* env vars are removed by setUp -> credentials invalid.
+        config = TradingConfig(active_provider="ctrader", mode=TradingMode.LIVE)
         warnings = config.safety_check()
         self.assertTrue(
             any("real orders may be placed" in warning for warning in warnings)
@@ -604,8 +616,8 @@ class TradingConfigTests(_BrokerTestCase):
         self.assertTrue(
             any(
                 "credentials are invalid" in warning
-                and "PEPPERSTONE_CLIENT_ID" in warning
-                and "PEPPERSTONE_ACCESS_TOKEN" in warning
+                and "CTRADER_CLIENT_ID" in warning
+                and "CTRADER_ACCESS_TOKEN" in warning
                 for warning in warnings
             )
         )
@@ -627,20 +639,20 @@ class TradingConfigTests(_BrokerTestCase):
         self.assertTrue(data["providers"]["mock"]["credentials_valid"])
         # Exact membership: the provider summary is closed — no retired
         # provider may reappear without an explicit contract change.
-        self.assertEqual(set(data["providers"]), {"mock", "pepperstone"})
+        self.assertEqual(set(data["providers"]), {"mock", "ctrader"})
         self.assertEqual(
-            data["providers"]["pepperstone"]["requires"],
-            list(PEPPERSTONE_REQUIRED_ENV),
+            data["providers"]["ctrader"]["requires"],
+            list(CTRADER_REQUIRED_ENV),
         )
 
     def test_to_dict_never_exposes_secret_values(self) -> None:
         with patch.dict(
             os.environ,
             {
-                "TRADING_PROVIDER": "pepperstone",
+                "TRADING_PROVIDER": "ctrader",
                 "TRADING_MODE": "demo",
-                "PEPPERSTONE_CLIENT_ID": "99887",
-                "PEPPERSTONE_ACCESS_TOKEN": "super-secret-token-abc123",
+                "CTRADER_CLIENT_ID": "99887",
+                "CTRADER_ACCESS_TOKEN": "super-secret-token-abc123",
             },
             clear=False,
         ):
@@ -649,22 +661,22 @@ class TradingConfigTests(_BrokerTestCase):
         self.assertNotIn("super-secret-token-abc123", text)
         self.assertNotIn("99887", text)
         # The env var NAME may appear; its VALUE never does.
-        self.assertIn("PEPPERSTONE_ACCESS_TOKEN", text)
+        self.assertIn("CTRADER_ACCESS_TOKEN", text)
 
     def test_placeholder_values_never_serialized(self) -> None:
         with patch.dict(
             os.environ,
             {
-                "PEPPERSTONE_CLIENT_ID": "your_client_id",
-                "PEPPERSTONE_CLIENT_SECRET": "your_client_secret",
-                "PEPPERSTONE_ACCESS_TOKEN": "your_access_token",
+                "CTRADER_CLIENT_ID": "your_client_id",
+                "CTRADER_CLIENT_SECRET": "your_client_secret",
+                "CTRADER_ACCESS_TOKEN": "your_access_token",
             },
             clear=False,
         ):
             config = TradingConfig.from_env()
             text = json.dumps(config.to_dict())
         self.assertNotIn("your_access_token", text)
-        self.assertIn("PEPPERSTONE_ACCESS_TOKEN", text)
+        self.assertIn("CTRADER_ACCESS_TOKEN", text)
 
     def test_repr(self) -> None:
         config = TradingConfig(active_provider="mock", mode=TradingMode.DEMO)
@@ -938,22 +950,22 @@ class MockProviderTests(_BrokerTestCase):
 
 
 # ---------------------------------------------------------------------------
-# 6. PepperstoneProvider graceful path
+# 6. CtraderProvider graceful path
 # ---------------------------------------------------------------------------
-class PepperstoneProviderGracefulPathTests(_BrokerTestCase):
-    """Pepperstone with unset credentials degrades without a real subprocess."""
+class CtraderProviderGracefulPathTests(_BrokerTestCase):
+    """cTrader with unset credentials degrades without a real subprocess."""
 
     def test_get_balance_missing_credentials_maps_worker_auth_error(self) -> None:
         # This is the query worker's real output contract for missing
-        # credentials (see forex/pepperstone/query_worker.main()): a single
+        # credentials (see forex/ctrader/query_worker.main()): a single
         # JSON line with ok:false + code "authentication_error". The worker
         # never starts the cTrader reactor for this path.
         worker_stdout = json.dumps(
             {
                 "ok": False,
                 "error": (
-                    "Pepperstone credentials missing: PEPPERSTONE_CLIENT_ID, "
-                    "PEPPERSTONE_CLIENT_SECRET, PEPPERSTONE_ACCESS_TOKEN. Set "
+                    "cTrader credentials missing: CTRADER_CLIENT_ID, "
+                    "CTRADER_CLIENT_SECRET, CTRADER_ACCESS_TOKEN. Set "
                     "them in the environment (or the project .env file) and "
                     "re-run."
                 ),
@@ -961,19 +973,19 @@ class PepperstoneProviderGracefulPathTests(_BrokerTestCase):
             }
         )
         completed = subprocess.CompletedProcess(
-            args=["python", "-m", "forex.pepperstone.query_worker"],
+            args=["python", "-m", "forex.ctrader.query_worker"],
             returncode=0,
             stdout=worker_stdout,
             stderr="",
         )
-        with patch.dict(os.environ, _EMPTY_PEPPERSTONE_ENV, clear=False):
-            provider = PepperstoneProvider(
+        with patch.dict(os.environ, _EMPTY_CTRADER_ENV, clear=False):
+            provider = CtraderProvider(
                 config=TradingConfig(
-                    active_provider="pepperstone", mode=TradingMode.DEMO
+                    active_provider="ctrader", mode=TradingMode.DEMO
                 )
             )
             with patch(
-                "forex.broker.providers.pepperstone.subprocess.run",
+                "forex.broker.providers.ctrader.subprocess.run",
                 return_value=completed,
             ) as mock_run:
                 with self.assertRaises(BrokerError) as ctx:
@@ -981,9 +993,9 @@ class PepperstoneProviderGracefulPathTests(_BrokerTestCase):
 
         error = ctx.exception
         self.assertIs(error.code, BrokerErrorCode.AUTHENTICATION_ERROR)
-        self.assertIn("Pepperstone credentials invalid", error.message)
-        self.assertIn("PEPPERSTONE_CLIENT_ID", error.message)
-        self.assertEqual(error.provider, "pepperstone")
+        self.assertIn("cTrader credentials invalid", error.message)
+        self.assertIn("CTRADER_CLIENT_ID", error.message)
+        self.assertEqual(error.provider, "ctrader")
 
         # The credential gate fired BEFORE subprocess.run — no real worker
         # process (and therefore no cTrader SDK handshake) was spawned.
@@ -992,14 +1004,14 @@ class PepperstoneProviderGracefulPathTests(_BrokerTestCase):
     def test_place_order_missing_credentials_no_subprocess_waiting_auth(self) -> None:
         # place_order() hits the credential gate (_credentials) BEFORE any
         # subprocess/executor work, so the graceful path spawns nothing.
-        with patch.dict(os.environ, _EMPTY_PEPPERSTONE_ENV, clear=False):
-            provider = PepperstoneProvider(
+        with patch.dict(os.environ, _EMPTY_CTRADER_ENV, clear=False):
+            provider = CtraderProvider(
                 config=TradingConfig(
-                    active_provider="pepperstone", mode=TradingMode.DEMO
+                    active_provider="ctrader", mode=TradingMode.DEMO
                 )
             )
             with patch(
-                "forex.broker.providers.pepperstone.subprocess.run",
+                "forex.broker.providers.ctrader.subprocess.run",
                 side_effect=AssertionError("a subprocess must not be spawned"),
             ) as mock_run:
                 with self.assertRaises(BrokerError) as ctx:
@@ -1007,9 +1019,9 @@ class PepperstoneProviderGracefulPathTests(_BrokerTestCase):
 
         error = ctx.exception
         self.assertIs(error.code, BrokerErrorCode.AUTHENTICATION_ERROR)
-        self.assertIn("Pepperstone credentials invalid", error.message)
-        self.assertIn("PEPPERSTONE_CLIENT_ID", error.message)
-        self.assertEqual(error.provider, "pepperstone")
+        self.assertIn("cTrader credentials invalid", error.message)
+        self.assertIn("CTRADER_CLIENT_ID", error.message)
+        self.assertEqual(error.provider, "ctrader")
         mock_run.assert_not_called()
 
         # "Waiting for authentication" semantics recorded on the health monitor.
@@ -1020,19 +1032,19 @@ class PepperstoneProviderGracefulPathTests(_BrokerTestCase):
         )
 
 
-class PepperstoneRefreshTokenTests(_BrokerTestCase):
+class CtraderRefreshTokenTests(_BrokerTestCase):
     """The provider forwards refresh_token to the session + fails fast without it."""
 
     _VALID_ENV = {
-        "PEPPERSTONE_CLIENT_ID": "cid",
-        "PEPPERSTONE_CLIENT_SECRET": "csecret",
-        "PEPPERSTONE_ACCESS_TOKEN": "atoken",
-        "PEPPERSTONE_REFRESH_TOKEN": "rtoken",
+        "CTRADER_CLIENT_ID": "cid",
+        "CTRADER_CLIENT_SECRET": "csecret",
+        "CTRADER_ACCESS_TOKEN": "atoken",
+        "CTRADER_REFRESH_TOKEN": "rtoken",
     }
 
-    def _provider(self) -> PepperstoneProvider:
-        return PepperstoneProvider(
-            config=TradingConfig(active_provider="pepperstone", mode=TradingMode.DEMO)
+    def _provider(self) -> CtraderProvider:
+        return CtraderProvider(
+            config=TradingConfig(active_provider="ctrader", mode=TradingMode.DEMO)
         )
 
     def test_refresh_token_is_required_and_forwarded(self) -> None:
@@ -1041,27 +1053,27 @@ class PepperstoneRefreshTokenTests(_BrokerTestCase):
         self.assertEqual(creds["refresh_token"], "rtoken")
 
     def test_missing_refresh_token_fails_fast_naming_key(self) -> None:
-        env = dict(self._VALID_ENV, PEPPERSTONE_REFRESH_TOKEN="")
+        env = dict(self._VALID_ENV, CTRADER_REFRESH_TOKEN="")
         with patch.dict(os.environ, env, clear=False):
             with self.assertRaises(BrokerError) as ctx:
                 self._provider()._credentials()
         message = ctx.exception.message
         self.assertIs(ctx.exception.code, BrokerErrorCode.AUTHENTICATION_ERROR)
-        self.assertIn("PEPPERSTONE_REFRESH_TOKEN", message)
+        self.assertIn("CTRADER_REFRESH_TOKEN", message)
         # Names only — never the other secret VALUES.
         self.assertNotIn("csecret", message)
         self.assertNotIn("atoken", message)
 
     def test_placeholder_refresh_token_rejected(self) -> None:
-        env = dict(self._VALID_ENV, PEPPERSTONE_REFRESH_TOKEN="your_refresh_token")
+        env = dict(self._VALID_ENV, CTRADER_REFRESH_TOKEN="your_refresh_token")
         with patch.dict(os.environ, env, clear=False):
             with self.assertRaises(BrokerError) as ctx:
                 self._provider()._credentials()
-        self.assertIn("PEPPERSTONE_REFRESH_TOKEN", ctx.exception.message)
+        self.assertIn("CTRADER_REFRESH_TOKEN", ctx.exception.message)
 
     def test_required_env_declares_refresh_token(self) -> None:
         # config.py and the provider gate must agree on the required key set.
-        self.assertIn("PEPPERSTONE_REFRESH_TOKEN", PEPPERSTONE_REQUIRED_ENV)
+        self.assertIn("CTRADER_REFRESH_TOKEN", CTRADER_REQUIRED_ENV)
 
 
 # ---------------------------------------------------------------------------
@@ -1180,7 +1192,7 @@ class ProviderHealthMonitorTests(_BrokerTestCase):
         self.assertEqual(snapshot.authentication_status, "authentication_failed")
 
     def test_explicit_setters_roundtrip_through_snapshot(self) -> None:
-        monitor = ProviderHealthMonitor("pepperstone", "live")
+        monitor = ProviderHealthMonitor("ctrader", "live")
         monitor.set_authentication_status("authenticated")
         monitor.set_connection_status(ConnectionStatus.CONNECTED)
         monitor.set_api_available(True)
@@ -1213,7 +1225,7 @@ class ProviderHealthMonitorTests(_BrokerTestCase):
         monitor = ProviderHealthMonitor("mock", "demo")
         snapshot = monitor.snapshot()
         with self.assertRaises(FrozenInstanceError):
-            snapshot.provider = "pepperstone"
+            snapshot.provider = "ctrader"
 
 
 # ---------------------------------------------------------------------------

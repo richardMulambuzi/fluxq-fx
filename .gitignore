@@ -16,3 +16,8 @@ _archive/
 node_modules/
 historical-data/
 signals/
+
+# training data
+data/fx_training/
+
+broker_config.json

@@ -107,7 +107,12 @@ def _make_draft(direction: str) -> SignalDraft:
     d = SignalDraft(direction=direction, entry=1.1000, stop_loss=1.0970, take_profit=1.1060,
                     entry_time=ENTRY_TIME)
     d.confidence = 80.0
-    d.evidence = {"analyzer": "snr", "htf_bias": 18.0}
+    d.evidence = {
+        "analyzer": "snr", "htf_bias": direction.lower(),
+        "snr_validation": "engulfing", "snr_fresh": 1.0,
+        "snr_clean": True, "snr_rule3_ok": True,
+        "killzone": ["london_kz"],
+    }
     d.explanation_parts = ["test setup"]
     d.risk_reward = 2.5
     d.entry_zone_low = 1.0980
@@ -117,14 +122,16 @@ def _make_draft(direction: str) -> SignalDraft:
 
 def _make_engine(quality_gate: QualityGate) -> SignalEngine:
     eng = SignalEngine(cache=HotCache(), quality_gate=quality_gate)
-    # Neutral market state that still carries an invalidation string (Q15).
-    eng._build_market_state = lambda symbol, direction, evidence: {
-        "invalidation": "price beyond 1.0970",
-        "htf_bias": "bullish", "ltf_bias": "bullish",
-        "spread_regime": "NORMAL", "volatility_regime": "NORMAL",
-        "session": "LONDON", "has_liquidity_sweep": True,
-    }
-    eng._contradiction.analyze = lambda *a, **k: FakeReport("TRADE")
+    runner = eng._engine_for_mode("malysian")
+    for e in (eng, runner):
+        # Neutral market state that still carries an invalidation string (Q15).
+        e._build_market_state = lambda symbol, direction, evidence: {
+            "invalidation": "price beyond 1.0970",
+            "htf_bias": "bullish", "ltf_bias": "bullish",
+            "spread_regime": "NORMAL", "volatility_regime": "NORMAL",
+            "session": "LONDON", "has_liquidity_sweep": True,
+        }
+        e._contradiction.analyze = lambda *a, **k: FakeReport("TRADE")
     return eng
 
 
@@ -170,7 +177,7 @@ class QualityGateCriticalFailureTests(SimpleTestCase):
             retest_engine=FakeRetest([]), lifecycle=FakeLifecycle([]),
         )
         eng = _make_engine(qg)
-        eng._build_snr_draft = (
+        eng._engine_for_mode("malysian")._build_snr_draft = (
             lambda symbol: _make_draft("BUY")
         )
 
@@ -194,7 +201,7 @@ class DataQualityGateTests(SimpleTestCase):
             retest_engine=FakeRetest([]), lifecycle=FakeLifecycle([]),
         )
         eng = _make_engine(qg)
-        eng._build_snr_draft = (
+        eng._engine_for_mode("malysian")._build_snr_draft = (
             lambda symbol: _make_draft("BUY")
         )
 
@@ -222,7 +229,7 @@ class QualityGatePassedTests(SimpleTestCase):
             retest_engine=FakeRetest([]), lifecycle=FakeLifecycle([]),
         )
         eng = _make_engine(qg)
-        eng._build_snr_draft = (
+        eng._engine_for_mode("malysian")._build_snr_draft = (
             lambda symbol: _make_draft("BUY")
         )
 

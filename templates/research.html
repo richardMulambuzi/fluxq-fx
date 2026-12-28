@@ -64,6 +64,24 @@
       <a class="btn" id="ex-auto-csv" href="/api/research/export/?kind=autotrade&format=csv&limit=500">Autotrade CSV</a>
     </div>
   </section>
+
+  <section class="panel reveal">
+    <div class="section-head">
+      <div><span class="section-kicker">Model</span><h2>Quant score (baseline)</h2><p class="sub" style="margin-top:8px;">Pure-numpy ridge baseline on candle features + volatility regime gate. Use as a filter, not an oracle.</p></div>
+    </div>
+    <div class="market-tools" style="margin-top:0;">
+      <label class="field"><span class="field-label">Symbol</span><input id="q-sym" value="EURUSD" /></label>
+      <label class="field"><span class="field-label">Timeframe sec</span><input id="q-tf" value="300" /></label>
+      <button class="btn primary" id="q-run" type="button">Score</button>
+    </div>
+    <div class="banner" style="margin-top:14px;">
+      <div class="cell"><span class="k">Side</span><span class="big" id="q-side">-</span></div>
+      <div class="cell"><span class="k">Predicted return</span><span class="big n" id="q-ret">-</span></div>
+      <div class="cell"><span class="k">Confidence</span><span class="big n" id="q-conf">-</span></div>
+      <div class="cell"><span class="k">Regime</span><span class="big" id="q-regime">-</span></div>
+    </div>
+    <p class="sub" id="q-note" style="margin-top:10px;"></p>
+  </section>
 {% endblock %}
 
 {% block page_js %}
@@ -121,3 +139,19 @@ function runReport(){
 
 document.getElementById('run-btn').addEventListener('click', runReport);
 runReport();
+
+function runQuant(){
+  var sym=document.getElementById('q-sym').value.trim() || 'EURUSD';
+  var tf=document.getElementById('q-tf').value.trim() || '300';
+  setText('q-note','Loading score…');
+  get('/api/quant/score/?symbol='+encodeURIComponent(sym)+'&timeframe='+encodeURIComponent(tf)+'&limit=1200')
+    .then(function(r){
+      setText('q-side', r.side || '-');
+      setText('q-ret', (r.predicted_return===undefined?'-':Number(r.predicted_return).toFixed(6)));
+      setText('q-conf', (r.confidence===undefined?'-':Number(r.confidence).toFixed(4)));
+      setText('q-regime', (r.regime && r.regime.regime) ? r.regime.regime : (r.ok===false ? 'unavailable' : '-'));
+      setText('q-note', r.ok ? ('rows='+r.rows+' features='+(r.features||[]).length) : (r.reason || 'No data'));
+    }).catch(function(){ setText('q-note','Could not load quant score (ClickHouse unavailable).'); });
+}
+var qb=document.getElementById('q-run');
+if(qb) qb.addEventListener('click', runQuant);

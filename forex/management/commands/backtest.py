@@ -45,6 +45,14 @@ class Command(BaseCommand):
             "--fast", action="store_true",
             help="Skip per-candle intelligence engines (~40%% faster; SNR-only).",
         )
+        parser.add_argument(
+            "--all-engines", action="store_true",
+            help="Replay all 48 engine classes + 23 strategies + 30 concept engines with causal no-level/no-fill reporting.",
+        )
+        parser.add_argument(
+            "--report", default="",
+            help="Optional JSON report output path.",
+        )
 
     def handle(self, *args, **options):
         try:
@@ -65,7 +73,7 @@ class Command(BaseCommand):
         )
         reset_funnel()
         funnel_only = options.get("funnel_only", False)
-        result = BacktestEngine(fast=options.get("fast", False)).run(
+        result = BacktestEngine(fast=options.get("fast", False), all_engines=options.get("all_engines", False)).run(
             candles,
             options["symbol"],
             strategies=strategies,
@@ -73,6 +81,7 @@ class Command(BaseCommand):
             risk_per_trade=options["risk"],
             base_timeframe=options["timeframe"],
             funnel_only=funnel_only,
+            all_engines=options.get("all_engines", False),
         )
 
         if funnel_only:
@@ -81,6 +90,12 @@ class Command(BaseCommand):
                 f"x{len(candles)} bars: funnel-only (trade simulation skipped)"
             )
             return
+
+        if options.get("report"):
+            import json
+            from pathlib import Path
+            Path(options["report"]).write_text(json.dumps(result.to_dict(), indent=2, default=str))
+            self.stdout.write(f"[backtest] report -> {options['report']}")
 
         self.stdout.write(
             f"[backtest] {options['symbol']} {options['timeframe']}s "
@@ -94,3 +109,12 @@ class Command(BaseCommand):
                 f"win_rate={s.win_rate:.1f}%  pnl={s.total_pnl:.2f}  "
                 f"gate70={'PASS' if s.passes_70_gate else 'fail'}"
             )
+        if options.get("all_engines"):
+            statuses = {}
+            for row in result.engine_results:
+                statuses[row.get("status")] = statuses.get(row.get("status"), 0) + 1
+            self.stdout.write(f"[all-engines] engines={len(result.engine_results)} statuses={statuses}")
+            for row in result.engine_results:
+                self.stdout.write(
+                    f"  {row['engine_class']:<28} {row['status']:<20} signals={row['signals']:<3} fills={row['fills']:<3} no_levels={row['no_levels']:<3} reason={row.get('reason','')}"
+                )

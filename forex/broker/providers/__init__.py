@@ -1,7 +1,7 @@
 """
 Provider implementations package.
 
-Each provider (``pepperstone``, ``mock``) implements the
+Each provider (``ctrader``, ``mock``) implements the
 :class:`forex.broker.base.TradingProvider` ABC and is registered lazily by
 :class:`forex.broker.factory.TradingProviderFactory` on first use.
 

@@ -2,18 +2,18 @@
 ticks_engine — provider-independent tick streaming into ClickHouse.
 
 Runs ``python manage.py ticks_engine``. The active provider is selected via
-``TRADING_PROVIDER`` (default ``mock``: ``mock`` | ``pepperstone``)
+``TRADING_PROVIDER`` (default ``mock``: ``mock`` | ``ctrader``)
 and every tick is batched into ClickHouse
 (``forex.clickhouse.schema.insert_ticks_batch``).
 
 Symbols come from ``TRADING_SYMBOLS`` (comma-separated, default ``EURUSD``),
-falling back to the legacy ``PEPPERSTONE_SYMBOLS`` for backward compatibility.
+falling back to ``CTRADER_SYMBOLS`` and the legacy ``PEPPERSTONE_SYMBOLS``.
 
 Provider paths:
 
-* ``pepperstone`` — the legacy ``forex.pepperstone.ticks_engine.TicksEngine``
+* ``ctrader`` — the legacy ``forex.ctrader.ticks_engine.TicksEngine``
   is used unchanged (it emits legacy 6-tuples, which the ClickHouse schema
-  helper accepts with ``provider`` defaulting to ``"pepperstone"``).
+  helper accepts with ``provider`` defaulting to ``"ctrader"``).
   Credentials are validated up front so the command fails fast with a clear
   message when any are missing (non-zero exit).
 * ``mock`` — the active provider is resolved through
@@ -27,17 +27,17 @@ Provider paths:
 
 Environment variables:
 
-    TRADING_PROVIDER         mock | pepperstone. Default: "mock"
+    TRADING_PROVIDER         mock | ctrader. Default: "mock"
     TRADING_SYMBOLS          Comma-separated symbols. Default: "EURUSD"
                              (legacy PEPPERSTONE_SYMBOLS used as fallback).
     TICKS_BATCH_SIZE         Rows per ClickHouse batch. Default: 100
     TICKS_FLUSH_SECONDS      Max seconds a partial batch may sit. Default: 1
-    TICKS_INGEST_URL         Optional HTTP fallback sink (pepperstone only).
+    TICKS_INGEST_URL         Optional HTTP fallback sink (ctrader only).
     TICKS_LOG_LEVEL          Optional logging level. Default: INFO
 
-Pepperstone credentials (required only when ``TRADING_PROVIDER=pepperstone``):
+cTrader credentials (required only when ``TRADING_PROVIDER=ctrader``):
 
-    PEPPERSTONE_CLIENT_ID / PEPPERSTONE_CLIENT_SECRET / PEPPERSTONE_ACCESS_TOKEN
+    CTRADER_CLIENT_ID / CTRADER_CLIENT_SECRET / CTRADER_ACCESS_TOKEN
 
 SIGINT/SIGTERM flush the pending buffer and exit 0.
 """
@@ -74,8 +74,10 @@ def _load_symbols() -> list[str]:
     back to the legacy ``PEPPERSTONE_SYMBOLS`` variable for backward
     compatibility.
     """
-    raw = os.environ.get("TRADING_SYMBOLS") or os.environ.get(
-        "PEPPERSTONE_SYMBOLS", "EURUSD"
+    raw = (
+        os.environ.get("TRADING_SYMBOLS")
+        or os.environ.get("CTRADER_SYMBOLS")
+        or os.environ.get("PEPPERSTONE_SYMBOLS", "EURUSD")
     )
     return [s.strip().upper() for s in raw.split(",") if s.strip()]
 
@@ -134,7 +136,7 @@ class _StreamingTickSink:
 
     Ticks arrive on the provider's subscription thread and are queued; one
     consumer thread flushes them in batches of ``batch_size`` rows or every
-    ``flush_seconds``, mirroring the legacy Pepperstone engine's batching
+    ``flush_seconds``, mirroring the legacy cTrader engine's batching
     behaviour. ClickHouse is best-effort: when the client cannot be created
     or an insert fails, ticks are logged and dropped — the stream never
     crashes over storage problems.
@@ -233,7 +235,7 @@ class _StreamingTickSink:
 class Command(BaseCommand):
     help = (
         "Stream spot ticks from the active trading provider "
-        "(TRADING_PROVIDER: mock|pepperstone) into ClickHouse "
+        "(TRADING_PROVIDER: mock|ctrader) into ClickHouse "
         "(TRADING_SYMBOLS, TICKS_BATCH_SIZE, TICKS_FLUSH_SECONDS, "
         "TICKS_INGEST_URL)."
     )
@@ -249,30 +251,30 @@ class Command(BaseCommand):
         provider_name = config.active_provider
         symbols = _load_symbols()
 
-        if provider_name == ProviderName.PEPPERSTONE.value:
-            self._run_pepperstone(symbols)
+        if provider_name == ProviderName.CTRADER.value:
+            self._run_ctrader(symbols)
         elif provider_name == ProviderName.MOCK.value:
             self._run_factory_provider(config, provider_name, symbols)
         else:
             raise CommandError(
                 f"ticks_engine: unsupported TRADING_PROVIDER={provider_name!r} "
-                "(expected mock or pepperstone)"
+                "(expected mock or ctrader)"
             )
 
     # ------------------------------------------------------------------
-    # Pepperstone path (legacy engine, fail-fast credentials)
+    # cTrader path (legacy engine, fail-fast credentials)
     # ------------------------------------------------------------------
-    def _run_pepperstone(self, symbols: list[str]) -> None:
+    def _run_ctrader(self, symbols: list[str]) -> None:
         try:
             # Imported lazily so mock deployments never need the
             # ctrader SDK installed.
-            from forex.pepperstone.client import get_credentials
-            from forex.pepperstone.ticks_engine import TicksEngine, load_settings
+            from forex.ctrader.client import get_credentials
+            from forex.ctrader.ticks_engine import TicksEngine, load_settings
 
             credentials = get_credentials()
             settings = load_settings()
             # Provider-independent symbol source (TRADING_SYMBOLS / legacy
-            # fallback) overrides the engine's own PEPPERSTONE_SYMBOLS read.
+            # fallback) overrides the engine's own CTRADER_SYMBOLS read.
             settings["symbols"] = symbols
             engine = TicksEngine(**settings, credentials=credentials)
         except (RuntimeError, ValueError) as exc:
@@ -281,7 +283,7 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"ticks_engine starting (provider=pepperstone): "
+                f"ticks_engine starting (provider=ctrader): "
                 f"symbols={engine.symbols} batch_size={engine.batch_size} "
                 f"flush_seconds={engine.flush_seconds}"
             )

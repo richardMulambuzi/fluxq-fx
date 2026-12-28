@@ -137,7 +137,8 @@ class _InertSignalEngine:
 
 class EngineHigherTfTests(SimpleTestCase):
     def test_uploaded_h1_overrides_aggregated(self):
-        candles = _candles_1m("AUDJPY", 61)  # 00:00..01:00 -> one H1 bar closes
+        # 00:00..02:00 -> both uploaded H1 bars (00:00, 01:00) have closed.
+        candles = _candles_1m("AUDJPY", 121)
         real_h1 = [
             {"symbol": "AUDJPY", "timeframe": 3600,
              "open_time": datetime(2025, 1, 1, 0, 0, tzinfo=timezone.utc),

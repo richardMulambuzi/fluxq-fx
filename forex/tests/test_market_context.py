@@ -246,7 +246,7 @@ class SignalEngineContextParityTests(SimpleTestCase):
 # ── (d) ticks_engine integration: _on_candle_close updates context ───────
 class TicksEngineContextIntegrationTests(SimpleTestCase):
     def test_candle_close_updates_context(self):
-        from forex.pepperstone.ticks_engine import TicksEngine
+        from forex.ctrader.ticks_engine import TicksEngine
 
         eng = TicksEngine(symbols=["EURUSD"])
         # Avoid ClickHouse reads during the strategy-refresh block.

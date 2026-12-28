@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from django.test import SimpleTestCase
 
-from forex.pepperstone.ticks_engine import (
+from forex.ctrader.ticks_engine import (
     _pre_alert_lead_min,
     _projection_map,
 )
@@ -34,7 +34,7 @@ class PreAlertLeadTests(SimpleTestCase):
         self.assertEqual(_pre_alert_lead_min(None), 0)
 
     def test_every_rung_has_a_label(self):
-        from forex.pepperstone.ticks_engine import _PRE_ALERT_LABEL
+        from forex.ctrader.ticks_engine import _PRE_ALERT_LABEL
 
         for minute in range(60):
             lead = self.lead(minute)

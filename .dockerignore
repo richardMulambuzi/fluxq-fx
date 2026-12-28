@@ -1,0 +1,16 @@
+_archive/
+.git/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+.env.*
+!.env.example
+data/fx_training/
+node_modules/
+*.sqlite3
+*.log
+.tmp/
+.DS_Store
+opencode.json

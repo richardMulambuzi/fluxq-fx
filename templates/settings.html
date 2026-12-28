@@ -23,6 +23,14 @@
       <button type="button" class="icon-btn" data-tab="risk" style="width:auto;padding:0 16px;">Risk</button>
       <button type="button" class="icon-btn" data-tab="automation" style="width:auto;padding:0 16px;">Automation</button>
       <button type="button" class="icon-btn" data-tab="config" style="width:auto;padding:0 16px;">Configuration</button>
+      <button type="button" class="icon-btn" data-tab="ctrader" style="width:auto;padding:0 16px;">cTrader</button>
+      <button type="button" class="icon-btn" data-tab="clickhouse" style="width:auto;padding:0 16px;">ClickHouse</button>
+      <button type="button" class="icon-btn" data-tab="ticks" style="width:auto;padding:0 16px;">Ticks Engine</button>
+      <button type="button" class="icon-btn" data-tab="mail" style="width:auto;padding:0 16px;">Mail</button>
+      <button type="button" class="icon-btn" data-tab="pusher" style="width:auto;padding:0 16px;">Pusher</button>
+      <button type="button" class="icon-btn" data-tab="apikeys" style="width:auto;padding:0 16px;">API Keys</button>
+      <button type="button" class="icon-btn" data-tab="tradingdefaults" style="width:auto;padding:0 16px;">Trading Defaults</button>
+      <button type="button" class="icon-btn" data-tab="urls" style="width:auto;padding:0 16px;">URLs/CORS</button>
     </div>
 
     <div id="tab-alerts" class="settings-tab">
@@ -51,14 +59,37 @@
           <div>
             <span class="section-kicker">Profile</span>
             <h2 style="font-size:22px;">User profile</h2>
-            <p class="sub" style="margin-top:8px;">Your console identity for this workspace.</p>
+            <p class="sub" style="margin-top:8px;">Update your details. Passwords are stored hashed in the database.</p>
           </div>
         </div>
-        <div class="feature-list" style="margin-top:0;">
-          <div class="feature-item"><div class="name">Username</div><div class="desc" id="profile-username">{{ request.user.username|default:"console" }}</div></div>
-          <div class="feature-item"><div class="name">Email</div><div class="desc" id="profile-email">{{ request.user.email|default:"Not set" }}</div></div>
-          <div class="feature-item"><div class="name">Role</div><div class="desc">Console operator</div></div>
-          <div class="feature-item"><div class="name">Session</div><div class="desc">Authenticated</div></div>
+        <div id="profile-msg" class="muted" style="margin-bottom:12px;"></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">Username<input id="p-username" class="select-premium" type="text" value="{{ request.user.username|default:'' }}"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">Email<input id="p-email" class="select-premium" type="email" value="{{ request.user.email|default:'' }}"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">First name<input id="p-first" class="select-premium" type="text" value="{{ request.user.first_name|default:'' }}"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">Last name<input id="p-last" class="select-premium" type="text" value="{{ request.user.last_name|default:'' }}"></label>
+        </div>
+        <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn primary" id="profile-save-btn">Save profile</button>
+        </div>
+      </div>
+
+      <div class="card-surface" style="margin-top:16px;">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">Security</span>
+            <h2 style="font-size:22px;">Change password</h2>
+            <p class="sub" style="margin-top:8px;">Enter your current password, then set a new one.</p>
+          </div>
+        </div>
+        <div id="pw-msg" class="muted" style="margin-bottom:12px;"></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">Current password<input id="p-current" class="select-premium" type="password" autocomplete="current-password"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">New password<input id="p-new" class="select-premium" type="password" autocomplete="new-password"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">Confirm new password<input id="p-new2" class="select-premium" type="password" autocomplete="new-password"></label>
+        </div>
+        <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn primary" id="pw-save-btn">Update password</button>
         </div>
       </div>
     </div>
@@ -135,6 +166,245 @@
             </tbody>
           </table>
         </div>
+      </div>
+    </div>
+
+    <div id="tab-clickhouse" class="settings-tab" style="display:none;">
+      <div class="card-surface">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">Database</span>
+            <h2 style="font-size:22px;">ClickHouse configuration</h2>
+            <p class="sub" style="margin-top:8px;">DB-backed source of truth. Secrets are masked.</p>
+          </div>
+        </div>
+        <div id="ch-msg" class="muted" style="margin-bottom:12px;"></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">CLICKHOUSE_HOST<input id="ch-host" class="select-premium"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CLICKHOUSE_PORT<input id="ch-port" class="select-premium"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CLICKHOUSE_USER<input id="ch-user" class="select-premium"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CLICKHOUSE_PASSWORD<input id="ch-pass" class="select-premium" type="password" placeholder="Leave blank to keep current"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CLICKHOUSE_DATABASE<input id="ch-db" class="select-premium"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CLICKHOUSE_SECURE<select id="ch-secure" class="select-premium"><option value="false">false</option><option value="true">true</option></select></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CLICKHOUSE_TICKS_TABLE<input id="ch-ticks" class="select-premium"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CLICKHOUSE_TRADE_HISTORY_TABLE<input id="ch-trade-history" class="select-premium"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CLICKHOUSE_CANDLES_TABLE<input id="ch-candles" class="select-premium"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CLICKHOUSE_SIGNALS_V2_TABLE<input id="ch-signals" class="select-premium"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CLICKHOUSE_FVG_TABLE<input id="ch-fvg" class="select-premium"></label>
+        </div>
+        <div style="margin-top:14px;"><button type="button" class="btn primary" id="ch-save">Save ClickHouse config</button></div>
+      </div>
+    </div>
+
+    <div id="tab-ticks" class="settings-tab" style="display:none;">
+      <div class="card-surface">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">Ticks Engine</span>
+            <h2 style="font-size:22px;">Ticks engine settings</h2>
+            <p class="sub" style="margin-top:8px;">DB-backed runtime settings for ticks/MTF workers.</p>
+          </div>
+        </div>
+        <div id="ticks-msg" class="muted" style="margin-bottom:12px;"></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">TICKS_BATCH_SIZE<input id="tk-batch" class="select-premium" type="number"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">TICKS_FLUSH_SECONDS<input id="tk-flush" class="select-premium" type="number"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">TICKS_LOG_LEVEL<input id="tk-log" class="select-premium" placeholder="INFO"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MTF_REFRESH_SECONDS<input id="tk-mtf" class="select-premium" type="number"></label>
+        </div>
+        <div style="margin-top:14px;"><button type="button" class="btn primary" id="tk-save">Save ticks settings</button></div>
+      </div>
+    </div>
+    <div id="tab-mail" class="settings-tab" style="display:none;">
+    <div class="card-surface">
+      <div class="section-head" style="margin-bottom:10px;">
+        <div>
+          <span class="section-kicker">Integrations</span>
+          <h2 style="font-size:22px;">Mail / Alerts</h2>
+          <p class="sub" style="margin-top:8px;">DB-backed mail settings (secrets masked).</p>
+        </div>
+      </div>
+      <div id="mail-msg" class="muted" style="margin-bottom:12px;"></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">MAIL_MAILER<input id="m-mailer" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MAIL_HOST<input id="m-host" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MAIL_PORT<input id="m-port" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MAIL_USERNAME<input id="m-user" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MAIL_PASSWORD<input id="m-pass" class="select-premium" type="password" placeholder="Leave blank to keep current"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MAIL_ENCRYPTION<input id="m-enc" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MAIL_FROM_ADDRESS<input id="m-from" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MAIL_FROM_NAME<input id="m-from-name" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MAIL_TIMEOUT<input id="m-timeout" class="select-premium" type="text"></label>
+      </div>
+      <div style="margin-top:14px;"><button type="button" class="btn primary" id="mail-save">Save</button></div>
+    </div>
+    </div>
+    <div id="tab-pusher" class="settings-tab" style="display:none;">
+    <div class="card-surface">
+      <div class="section-head" style="margin-bottom:10px;">
+        <div>
+          <span class="section-kicker">Integrations</span>
+          <h2 style="font-size:22px;">Pusher</h2>
+          <p class="sub" style="margin-top:8px;">DB-backed Pusher settings (secrets masked).</p>
+        </div>
+      </div>
+      <div id="pusher-msg" class="muted" style="margin-bottom:12px;"></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">PUSHER_APP_ID<input id="pu-id" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">PUSHER_APP_KEY<input id="pu-key" class="select-premium" type="password" placeholder="Leave blank to keep current"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">PUSHER_APP_SECRET<input id="pu-secret" class="select-premium" type="password" placeholder="Leave blank to keep current"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">PUSHER_APP_CLUSTER<input id="pu-cluster" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">PUSHER_HOST<input id="pu-host" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">PUSHER_PORT<input id="pu-port" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">PUSHER_SCHEME<input id="pu-scheme" class="select-premium" type="text"></label>
+      </div>
+      <div style="margin-top:14px;"><button type="button" class="btn primary" id="pusher-save">Save</button></div>
+    </div>
+    </div>
+    <div id="tab-apikeys" class="settings-tab" style="display:none;">
+    <div class="card-surface">
+      <div class="section-head" style="margin-bottom:10px;">
+        <div>
+          <span class="section-kicker">Integrations</span>
+          <h2 style="font-size:22px;">API Keys / Integrations</h2>
+          <p class="sub" style="margin-top:8px;">DB-backed API keys (masked).</p>
+        </div>
+      </div>
+      <div id="apikeys-msg" class="muted" style="margin-bottom:12px;"></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">GEMINI_API_KEY<input id="ak-gemini" class="select-premium" type="password" placeholder="Leave blank to keep current"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">RESEND_API_KEY<input id="ak-resend" class="select-premium" type="password" placeholder="Leave blank to keep current"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">TICKS_INGEST_API_KEY<input id="ak-ingest" class="select-premium" type="password" placeholder="Leave blank to keep current"></label>
+      </div>
+      <div style="margin-top:14px;"><button type="button" class="btn primary" id="apikeys-save">Save</button></div>
+    </div>
+    </div>
+    <div id="tab-tradingdefaults" class="settings-tab" style="display:none;">
+    <div class="card-surface">
+      <div class="section-head" style="margin-bottom:10px;">
+        <div>
+          <span class="section-kicker">Trading</span>
+          <h2 style="font-size:22px;">Trading defaults</h2>
+          <p class="sub" style="margin-top:8px;">DB-backed trading/strategy defaults (non-bootstrap).</p>
+        </div>
+      </div>
+      <div id="td-msg" class="muted" style="margin-bottom:12px;"></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">TIMEFRAMES<input id="td-timeframes" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">BUFFER_PIPS<input id="td-buffer" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CLUSTER_PIP_RANGE<input id="td-cluster" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MAX_ALLOWED_PIP_DIFF<input id="td-maxpip" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MAX_RETRIES<input id="td-retries" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MIN_RISK_REWARD_RATIO<input id="td-minrr" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MAX_RISK_REWARD_RATIO<input id="td-maxrr" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MIN_TP_PIPS<input id="td-mintp" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">PIP_VALUE<input id="td-pipvalue" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">REWARD_TO_RISK_RATIO<input id="td-reward" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">RISK_PERCENTAGE<input id="td-riskpct" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">TOLERANCE<input id="td-tol" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">TOLERANCE_PIPS<input id="td-tolpips" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">TRADE_DAILY_LIMIT<input id="td-dlimit" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">TRADE_DAILY_VOLUME_LIMIT<input id="td-dvol" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">TRADE_MAX_VOLUME<input id="td-maxvol" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">VOLATILITY_BOOST<input id="td-volboost" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">MARGIN_THRESHOLD<input id="td-margin" class="select-premium" type="text"></label>
+      </div>
+      <div style="margin-top:14px;"><button type="button" class="btn primary" id="td-save">Save</button></div>
+    </div>
+    </div>
+    <div id="tab-urls" class="settings-tab" style="display:none;">
+    <div class="card-surface">
+      <div class="section-head" style="margin-bottom:10px;">
+        <div>
+          <span class="section-kicker">Runtime</span>
+          <h2 style="font-size:22px;">URLs / CORS</h2>
+          <p class="sub" style="margin-top:8px;">DB-backed URL/CORS settings.</p>
+        </div>
+      </div>
+      <div id="urls-msg" class="muted" style="margin-bottom:12px;"></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">CORS_ALLOWED_ORIGINS<input id="u-cors" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">DEV_API_URL<input id="u-devapi" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">DEV_FRONTEND_URL<input id="u-devfe" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">PROD_API_URL<input id="u-prodapi" class="select-premium" type="text"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">PROD_FRONTEND_URL<input id="u-prodfe" class="select-premium" type="text"></label>
+      </div>
+      <div style="margin-top:14px;"><button type="button" class="btn primary" id="urls-save">Save</button></div>
+    </div>
+    </div>
+
+
+    <div id="tab-ctrader" class="settings-tab" style="display:none;">
+      <div class="card-surface">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">cTrader / Broker API</span>
+            <h2 style="font-size:22px;">Broker connection</h2>
+            <p class="sub" style="margin-top:8px;">Configure cTrader Open API credentials (works with any cTrader broker) and trading mode. Secrets are stored server-side and masked in this UI.</p>
+          </div>
+        </div>
+        <div id="broker-msg" class="muted" style="margin-bottom:12px;"></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">CTRADER_CLIENT_ID<input id="b-client-id" class="select-premium" type="text" autocomplete="off"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CTRADER_CLIENT_SECRET<input id="b-client-secret" class="select-premium" type="password" autocomplete="new-password" placeholder="Leave blank to keep current"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CTRADER_ACCESS_TOKEN<input id="b-access-token" class="select-premium" type="password" autocomplete="new-password" placeholder="Leave blank to keep current"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CTRADER_REFRESH_TOKEN<input id="b-refresh-token" class="select-premium" type="password" autocomplete="new-password" placeholder="Leave blank to keep current"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">CTRADER_ACCOUNT_ID<input id="b-account-id" class="select-premium" type="text" autocomplete="off"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);">TRADING_PROVIDER<input id="b-provider" class="select-premium" type="text" placeholder="ctrader"></label>
+          <div class="field" style="font-size:12px;color:var(--muted);"><span>Environment / Mode</span><div class="muted" style="padding:10px 0;">Controlled by the top-bar <b>Demo/Live</b> toggle (single source of truth).</div></div>
+        </div>
+        <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn primary" id="broker-save-btn">Save broker config</button>
+        </div>
+        <p class="muted" style="margin-top:14px;font-size:12px;">Secrets are never echoed back. Leave secret fields blank to keep the saved value. Live environment can place real orders when trading is armed.</p>
+      </div>
+
+      <div class="card-surface" style="margin-top:16px;">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">Accounts</span>
+            <h2 style="font-size:22px;">cTrader accounts <span id="ba-host" class="muted" style="font-size:12px;font-weight:400;"></span></h2>
+            <p class="sub" style="margin-top:8px;">Live and demo environments are separated. Only accounts for the active Demo/Live toggle are listed. Select the account used for balance and auto-trading.</p>
+          </div>
+          <button type="button" class="btn btn-outline" id="ba-refresh">Refresh</button>
+        </div>
+        <div id="ba-msg" class="muted" style="margin-bottom:10px;"></div>
+        <div class="table-wrap"><table><thead><tr><th>Account ID</th><th>Type</th><th>Login</th><th>Broker</th><th>Balance</th><th>Currency</th><th>Leverage</th><th>Active</th></tr></thead><tbody id="ba-rows"><tr><td colspan="8" class="empty-row">Loading accounts…</td></tr></tbody></table></div>
+      </div>
+
+      <div class="card-surface" style="margin-top:16px;">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">Trading Symbols</span>
+            <h2 style="font-size:22px;">TRADING_SYMBOLS</h2>
+            <p class="sub" style="margin-top:8px;">Symbols consumed by background workers (ticks_engine, mtf_aggregator). DB-backed source of truth.</p>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <input id="ts-symbol" class="select-premium" type="text" placeholder="XAUUSD" style="max-width:220px;">
+          <button type="button" class="btn primary" id="ts-add">Add symbol</button>
+        </div>
+        <div id="ts-msg" class="muted" style="margin-bottom:10px;"></div>
+        <div class="table-wrap"><table><thead><tr><th>Symbol</th><th>Enabled</th><th>Actions</th></tr></thead><tbody id="ts-rows"><tr><td colspan="3" class="empty-row">No symbols</td></tr></tbody></table></div>
+      </div>
+
+      <div class="card-surface" style="margin-top:16px;">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <span class="section-kicker">Trading Assets</span>
+            <h2 style="font-size:22px;">TRADING_ASSETS</h2>
+            <p class="sub" style="margin-top:8px;">Asset profiles (JSON) for strategy/risk modules. DB-backed source of truth.</p>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+          <label class="field" style="font-size:12px;color:var(--muted);">Symbol<input id="ta-symbol" class="select-premium" type="text" placeholder="XAUUSD"></label>
+          <label class="field" style="font-size:12px;color:var(--muted);grid-column:1/-1;">Profile JSON<textarea id="ta-profile" class="select-premium" style="min-height:120px;font-family:monospace;" placeholder='{"pip_size":0.01,"max_spread":2.0}'></textarea></label>
+        </div>
+        <div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn primary" id="ta-add">Add / Update asset</button>
+        </div>
+        <div id="ta-msg" class="muted" style="margin:10px 0;"></div>
+        <div class="table-wrap"><table><thead><tr><th>Symbol</th><th>Enabled</th><th>Profile</th><th>Actions</th></tr></thead><tbody id="ta-rows"><tr><td colspan="4" class="empty-row">No assets</td></tr></tbody></table></div>
       </div>
     </div>
   </section>
@@ -247,5 +517,156 @@ get('/api/autotrade/status/').then(function(d){
   set('auto-mode','Unavailable (API not reachable)');
 });
 
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function getCsrf(){ var m=document.cookie.match(/(?:^|; )csrftoken=([^;]+)/); return m?decodeURIComponent(m[1]):''; }
+function postJson(url, body){
+  return fetch(url, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-CSRFToken':getCsrf()}, body:JSON.stringify(body)})
+    .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); });
+}
+var pMsg=document.getElementById('profile-msg');
+var pwMsg=document.getElementById('pw-msg');
+var pSave=document.getElementById('profile-save-btn');
+if(pSave) pSave.addEventListener('click', function(){
+  if(pMsg) pMsg.textContent='Saving…';
+  postJson('/api/profile/', {
+    action:'update_profile',
+    username:document.getElementById('p-username').value.trim(),
+    email:document.getElementById('p-email').value.trim(),
+    first_name:document.getElementById('p-first').value.trim(),
+    last_name:document.getElementById('p-last').value.trim()
+  }).then(function(res){
+    if(pMsg) pMsg.textContent = (res.d && res.d.message) || (res.ok ? 'Saved.' : 'Save failed.');
+    if(res.ok && res.d && res.d.user){
+      document.getElementById('p-username').value = res.d.user.username || '';
+      document.getElementById('p-email').value = res.d.user.email || '';
+    }
+  }).catch(function(e){ if(pMsg) pMsg.textContent='Save failed: '+e.message; });
+});
+var pwSave=document.getElementById('pw-save-btn');
+if(pwSave) pwSave.addEventListener('click', function(){
+  var n1=document.getElementById('p-new').value;
+  var n2=document.getElementById('p-new2').value;
+  if(n1 !== n2){ if(pwMsg) pwMsg.textContent='New passwords do not match.'; return; }
+  if(pwMsg) pwMsg.textContent='Updating…';
+  postJson('/api/profile/', {
+    action:'change_password',
+    current_password:document.getElementById('p-current').value,
+    new_password:n1
+  }).then(function(res){
+    if(pwMsg) pwMsg.textContent = (res.d && res.d.message) || (res.ok ? 'Updated.' : 'Update failed.');
+    if(res.ok){ document.getElementById('p-current').value=''; document.getElementById('p-new').value=''; document.getElementById('p-new2').value=''; }
+  }).catch(function(e){ if(pwMsg) pwMsg.textContent='Update failed: '+e.message; });
+});
+
+function loadBrokerConfig(){
+  return get('/api/settings/broker/').then(function(d){
+    var c=(d&&d.config)||{};
+    var setV=function(id,v){ var el=document.getElementById(id); if(el) el.value = v||''; };
+    setV('b-client-id', c.CTRADER_CLIENT_ID || '');
+    setV('b-account-id', c.CTRADER_ACCOUNT_ID || '');
+    setV('b-provider', c.TRADING_PROVIDER || 'ctrader');
+    var secMap={ 'b-client-secret':'CTRADER_CLIENT_SECRET','b-access-token':'CTRADER_ACCESS_TOKEN','b-refresh-token':'CTRADER_REFRESH_TOKEN' };
+    Object.keys(secMap).forEach(function(id){ var el=document.getElementById(id); var meta=c[secMap[id]]||{}; if(el){ el.placeholder = meta.set ? ('Saved ('+(meta.masked||'hidden')+') - leave blank to keep') : 'Enter value'; el.dataset.set = meta.set?'1':''; }});
+  }).catch(function(e){ var m=document.getElementById('broker-msg'); if(m) m.textContent='Could not load broker config: '+e.message; });
+}
+var bSave=document.getElementById('broker-save-btn');
+if(bSave) bSave.addEventListener('click', function(){
+  var msg=document.getElementById('broker-msg'); if(msg) msg.textContent='Saving…';
+  function sec(id,key){ var el=document.getElementById(id); var v=el.value.trim(); if(!v && el.dataset.set==='1') return '__UNCHANGED__'; return v; }
+  postJson('/api/settings/broker/', {
+    CTRADER_CLIENT_ID: document.getElementById('b-client-id').value.trim(),
+    CTRADER_CLIENT_SECRET: sec('b-client-secret','CTRADER_CLIENT_SECRET'),
+    CTRADER_ACCESS_TOKEN: sec('b-access-token','CTRADER_ACCESS_TOKEN'),
+    CTRADER_REFRESH_TOKEN: sec('b-refresh-token','CTRADER_REFRESH_TOKEN'),
+    CTRADER_ACCOUNT_ID: document.getElementById('b-account-id').value.trim(),
+    TRADING_PROVIDER: document.getElementById('b-provider').value.trim() || 'ctrader'
+  }).then(function(res){ if(msg) msg.textContent=(res.d&&res.d.message)||(res.ok?'Saved.':'Save failed.'); if(res.ok) loadBrokerConfig(); })
+    .catch(function(e){ if(msg) msg.textContent='Save failed: '+e.message; });
+});
+
+function loadSymbols(){
+  return get('/api/settings/trading-symbols/').then(function(d){
+    var rows=(d&&d.symbols)||[]; var body=document.getElementById('ts-rows');
+    if(!body) return;
+    body.innerHTML = rows.length ? rows.map(function(s){ return '<tr><td>'+s.symbol+'</td><td>'+(s.enabled?'Yes':'No')+'</td><td><button type="button" class="btn btn-outline" data-ts-toggle="'+s.id+'" data-en="'+(s.enabled?'0':'1')+'">'+(s.enabled?'Disable':'Enable')+'</button> <button type="button" class="btn btn-outline" data-ts-del="'+s.id+'">Remove</button></td></tr>'; }).join('') : '<tr><td colspan="3" class="empty-row">No symbols</td></tr>';
+    body.querySelectorAll('[data-ts-del]').forEach(function(btn){ btn.addEventListener('click', function(){ postJson('/api/settings/trading-symbols/', {action:'remove', id:btn.getAttribute('data-ts-del')}).then(loadSymbols); }); });
+    body.querySelectorAll('[data-ts-toggle]').forEach(function(btn){ btn.addEventListener('click', function(){ postJson('/api/settings/trading-symbols/', {action:'toggle', id:btn.getAttribute('data-ts-toggle'), enabled: btn.getAttribute('data-en')==='1'}).then(loadSymbols); }); });
+  });
+}
+var tsAdd=document.getElementById('ts-add');
+if(tsAdd) tsAdd.addEventListener('click', function(){ var sym=document.getElementById('ts-symbol').value.trim(); var msg=document.getElementById('ts-msg'); if(!sym){ if(msg) msg.textContent='Symbol required.'; return; } postJson('/api/settings/trading-symbols/', {action:'add', symbol:sym, enabled:true}).then(function(res){ if(msg) msg.textContent=(res.d&&res.d.message)||(res.ok?'Added.':'Failed.'); if(res.ok){ document.getElementById('ts-symbol').value=''; loadSymbols(); } }); });
+
+function loadAssets(){
+  return get('/api/settings/trading-assets/').then(function(d){
+    var rows=(d&&d.assets)||[]; var body=document.getElementById('ta-rows');
+    if(!body) return;
+    body.innerHTML = rows.length ? rows.map(function(a){ return '<tr><td>'+a.symbol+'</td><td>'+(a.enabled?'Yes':'No')+'</td><td style="max-width:420px;white-space:pre-wrap;font-size:11px;">'+esc(JSON.stringify(a.profile||{}))+'</td><td><button type="button" class="btn btn-outline" data-ta-toggle="'+a.id+'" data-en="'+(a.enabled?'0':'1')+'">'+(a.enabled?'Disable':'Enable')+'</button> <button type="button" class="btn btn-outline" data-ta-del="'+a.id+'">Remove</button></td></tr>'; }).join('') : '<tr><td colspan="4" class="empty-row">No assets</td></tr>';
+    body.querySelectorAll('[data-ta-del]').forEach(function(btn){ btn.addEventListener('click', function(){ postJson('/api/settings/trading-assets/', {action:'remove', id:btn.getAttribute('data-ta-del')}).then(loadAssets); }); });
+    body.querySelectorAll('[data-ta-toggle]').forEach(function(btn){ btn.addEventListener('click', function(){ postJson('/api/settings/trading-assets/', {action:'toggle', id:btn.getAttribute('data-ta-toggle'), enabled: btn.getAttribute('data-en')==='1'}).then(loadAssets); }); });
+  });
+}
+var taAdd=document.getElementById('ta-add');
+if(taAdd) taAdd.addEventListener('click', function(){ var sym=document.getElementById('ta-symbol').value.trim(); var profile=document.getElementById('ta-profile').value.trim()||'{}'; var msg=document.getElementById('ta-msg'); if(!sym){ if(msg) msg.textContent='Symbol required.'; return; } postJson('/api/settings/trading-assets/', {action:'add', symbol:sym, enabled:true, profile:profile}).then(function(res){ if(msg) msg.textContent=(res.d&&res.d.message)||(res.ok?'Saved.':'Failed.'); if(res.ok){ loadAssets(); } }); });
+
+function loadRuntimeGroup(group, map){
+  return get('/api/settings/runtime-config/?group='+encodeURIComponent(group)).then(function(d){
+    var c=(d&&d.config)||{};
+    Object.keys(map).forEach(function(key){ var el=document.getElementById(map[key]); if(!el) return; var v=c[key]; if(v && typeof v==='object' && ('masked' in v)){ el.value=''; el.placeholder = v.set ? ('Saved ('+(v.masked||'hidden')+') - leave blank to keep') : ''; el.dataset.set=v.set?'1':''; } else { el.value = v==null?'':v; } });
+  });
+}
+function saveRuntimeGroup(group, map, msgId){
+  var values={};
+  Object.keys(map).forEach(function(key){ var el=document.getElementById(map[key]); if(!el) return; var v=el.value.trim(); if(el.type==='password' && !v && el.dataset.set==='1') values[key]='__UNCHANGED__'; else values[key]=v; });
+  var msg=document.getElementById(msgId); if(msg) msg.textContent='Saving…';
+  return postJson('/api/settings/runtime-config/?group='+encodeURIComponent(group), {group:group, values:values}).then(function(res){ if(msg) msg.textContent=(res.d&&res.d.message)||(res.ok?'Saved.':'Failed.'); if(res.ok) loadRuntimeGroup(group,map); });
+}
+loadRuntimeGroup('clickhouse', {CLICKHOUSE_HOST:'ch-host',CLICKHOUSE_PORT:'ch-port',CLICKHOUSE_USER:'ch-user',CLICKHOUSE_PASSWORD:'ch-pass',CLICKHOUSE_DATABASE:'ch-db',CLICKHOUSE_SECURE:'ch-secure',CLICKHOUSE_TICKS_TABLE:'ch-ticks',CLICKHOUSE_TRADE_HISTORY_TABLE:'ch-trade-history',CLICKHOUSE_CANDLES_TABLE:'ch-candles',CLICKHOUSE_SIGNALS_V2_TABLE:'ch-signals',CLICKHOUSE_FVG_TABLE:'ch-fvg'});
+var chSave=document.getElementById('ch-save'); if(chSave) chSave.addEventListener('click', function(){ saveRuntimeGroup('clickhouse', {CLICKHOUSE_HOST:'ch-host',CLICKHOUSE_PORT:'ch-port',CLICKHOUSE_USER:'ch-user',CLICKHOUSE_PASSWORD:'ch-pass',CLICKHOUSE_DATABASE:'ch-db',CLICKHOUSE_SECURE:'ch-secure',CLICKHOUSE_TICKS_TABLE:'ch-ticks',CLICKHOUSE_TRADE_HISTORY_TABLE:'ch-trade-history',CLICKHOUSE_CANDLES_TABLE:'ch-candles',CLICKHOUSE_SIGNALS_V2_TABLE:'ch-signals',CLICKHOUSE_FVG_TABLE:'ch-fvg'}, 'ch-msg'); });
+loadRuntimeGroup('ticks_engine', {TICKS_BATCH_SIZE:'tk-batch',TICKS_FLUSH_SECONDS:'tk-flush',TICKS_LOG_LEVEL:'tk-log',MTF_REFRESH_SECONDS:'tk-mtf'});
+var tkSave=document.getElementById('tk-save'); if(tkSave) tkSave.addEventListener('click', function(){ saveRuntimeGroup('ticks_engine', {TICKS_BATCH_SIZE:'tk-batch',TICKS_FLUSH_SECONDS:'tk-flush',TICKS_LOG_LEVEL:'tk-log',MTF_REFRESH_SECONDS:'tk-mtf'}, 'ticks-msg'); });
+loadRuntimeGroup('mail',{MAIL_MAILER:'m-mailer',MAIL_HOST:'m-host',MAIL_PORT:'m-port',MAIL_USERNAME:'m-user',MAIL_PASSWORD:'m-pass',MAIL_ENCRYPTION:'m-enc',MAIL_FROM_ADDRESS:'m-from',MAIL_FROM_NAME:'m-from-name',MAIL_TIMEOUT:'m-timeout'});
+var mailSave=document.getElementById('mail-save'); if(mailSave) mailSave.addEventListener('click', function(){ saveRuntimeGroup('mail',{MAIL_MAILER:'m-mailer',MAIL_HOST:'m-host',MAIL_PORT:'m-port',MAIL_USERNAME:'m-user',MAIL_PASSWORD:'m-pass',MAIL_ENCRYPTION:'m-enc',MAIL_FROM_ADDRESS:'m-from',MAIL_FROM_NAME:'m-from-name',MAIL_TIMEOUT:'m-timeout'},'mail-msg'); });
+loadRuntimeGroup('pusher',{PUSHER_APP_ID:'pu-id',PUSHER_APP_KEY:'pu-key',PUSHER_APP_SECRET:'pu-secret',PUSHER_APP_CLUSTER:'pu-cluster',PUSHER_HOST:'pu-host',PUSHER_PORT:'pu-port',PUSHER_SCHEME:'pu-scheme'});
+var pSave2=document.getElementById('pusher-save'); if(pSave2) pSave2.addEventListener('click', function(){ saveRuntimeGroup('pusher',{PUSHER_APP_ID:'pu-id',PUSHER_APP_KEY:'pu-key',PUSHER_APP_SECRET:'pu-secret',PUSHER_APP_CLUSTER:'pu-cluster',PUSHER_HOST:'pu-host',PUSHER_PORT:'pu-port',PUSHER_SCHEME:'pu-scheme'},'pusher-msg'); });
+loadRuntimeGroup('api_keys',{GEMINI_API_KEY:'ak-gemini',RESEND_API_KEY:'ak-resend',TICKS_INGEST_API_KEY:'ak-ingest'});
+var akSave=document.getElementById('apikeys-save'); if(akSave) akSave.addEventListener('click', function(){ saveRuntimeGroup('api_keys',{GEMINI_API_KEY:'ak-gemini',RESEND_API_KEY:'ak-resend',TICKS_INGEST_API_KEY:'ak-ingest'},'apikeys-msg'); });
+loadRuntimeGroup('trading_defaults',{TIMEFRAMES:'td-timeframes',BUFFER_PIPS:'td-buffer',CLUSTER_PIP_RANGE:'td-cluster',MAX_ALLOWED_PIP_DIFF:'td-maxpip',MAX_RETRIES:'td-retries',MIN_RISK_REWARD_RATIO:'td-minrr',MAX_RISK_REWARD_RATIO:'td-maxrr',MIN_TP_PIPS:'td-mintp',PIP_VALUE:'td-pipvalue',REWARD_TO_RISK_RATIO:'td-reward',RISK_PERCENTAGE:'td-riskpct',TOLERANCE:'td-tol',TOLERANCE_PIPS:'td-tolpips',TRADE_DAILY_LIMIT:'td-dlimit',TRADE_DAILY_VOLUME_LIMIT:'td-dvol',TRADE_MAX_VOLUME:'td-maxvol',VOLATILITY_BOOST:'td-volboost',MARGIN_THRESHOLD:'td-margin'});
+var tdSave=document.getElementById('td-save'); if(tdSave) tdSave.addEventListener('click', function(){ saveRuntimeGroup('trading_defaults',{TIMEFRAMES:'td-timeframes',BUFFER_PIPS:'td-buffer',CLUSTER_PIP_RANGE:'td-cluster',MAX_ALLOWED_PIP_DIFF:'td-maxpip',MAX_RETRIES:'td-retries',MIN_RISK_REWARD_RATIO:'td-minrr',MAX_RISK_REWARD_RATIO:'td-maxrr',MIN_TP_PIPS:'td-mintp',PIP_VALUE:'td-pipvalue',REWARD_TO_RISK_RATIO:'td-reward',RISK_PERCENTAGE:'td-riskpct',TOLERANCE:'td-tol',TOLERANCE_PIPS:'td-tolpips',TRADE_DAILY_LIMIT:'td-dlimit',TRADE_DAILY_VOLUME_LIMIT:'td-dvol',TRADE_MAX_VOLUME:'td-maxvol',VOLATILITY_BOOST:'td-volboost',MARGIN_THRESHOLD:'td-margin'},'td-msg'); });
+loadRuntimeGroup('urls',{CORS_ALLOWED_ORIGINS:'u-cors',DEV_API_URL:'u-devapi',DEV_FRONTEND_URL:'u-devfe',PROD_API_URL:'u-prodapi',PROD_FRONTEND_URL:'u-prodfe'});
+var uSave=document.getElementById('urls-save'); if(uSave) uSave.addEventListener('click', function(){ saveRuntimeGroup('urls',{CORS_ALLOWED_ORIGINS:'u-cors',DEV_API_URL:'u-devapi',DEV_FRONTEND_URL:'u-devfe',PROD_API_URL:'u-prodapi',PROD_FRONTEND_URL:'u-prodfe'},'urls-msg'); });
+function fmtMoney(n){ if(n==null) return '-'; var v=Number(n); if(!isFinite(v)) return String(n); return v.toLocaleString(undefined,{minimumFractionDigits:2, maximumFractionDigits:2}); }
+function loadAccounts(){
+  var msg=document.getElementById('ba-msg'); if(msg) msg.textContent='Loading accounts…';
+  return get('/api/settings/broker/accounts/').then(function(d){
+    var rows=(d&&d.accounts)||[]; var body=document.getElementById('ba-rows'); var hostEl=document.getElementById('ba-host');
+    if(hostEl) hostEl.textContent = (d&&d.host) ? ('— '+(d.mode||'').toUpperCase()+' @ '+d.host) : '';
+    var active=(d&&d.active_account_id)||'';
+    if(msg) msg.textContent = (d && d.success===false) ? (d.message||'Could not load accounts.') : (rows.length ? '' : 'No accounts returned for this environment.');
+    if(!body) return;
+    if(!rows.length){ body.innerHTML='<tr><td colspan="8" class="empty-row">'+esc((d&&d.message)||'No accounts')+'</td></tr>'; return; }
+    body.innerHTML = rows.map(function(a){
+      var id=String(a.ctidTraderAccountId||'');
+      var isActive = id===active;
+      var bal = a.balance==null ? '<span class="muted">'+esc(a.error||'-')+'</span>' : fmtMoney(a.balance);
+      var lev = a.leverage ? ('1:'+Math.round(Number(a.leverage))) : '-';
+      var act = isActive ? '<span style="padding:2px 8px;border-radius:999px;background:var(--accent,#22c55e);color:#000;font-size:11px;font-weight:600;">Active</span>' : '<button type="button" class="btn btn-outline" data-ba-set="'+esc(id)+'">Set active</button>';
+      return '<tr><td>'+esc(id)+'</td><td>'+esc(a.isLive?'live':'demo')+'</td><td>'+esc(a.traderLogin||'')+'</td><td>'+esc(a.brokerName||'')+'</td><td>'+bal+'</td><td>'+esc(a.currency||'')+'</td><td>'+lev+'</td><td>'+act+'</td></tr>';
+    }).join('');
+    body.querySelectorAll('[data-ba-set]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var id=btn.getAttribute('data-ba-set'); btn.disabled=true;
+        if(msg) msg.textContent='Setting account '+id+' active…';
+        postJson('/api/settings/broker/accounts/', {account_id:id}).then(function(res){
+          if(msg) msg.textContent=(res.d&&res.d.message)||(res.ok?'Active account updated.':'Failed.');
+          if(res.ok){ var ai=document.getElementById('b-account-id'); if(ai) ai.value=id; loadAccounts(); }
+          else btn.disabled=false;
+        }).catch(function(e){ if(msg) msg.textContent='Failed: '+e.message; btn.disabled=false; });
+      });
+    });
+  }).catch(function(e){ var msg=document.getElementById('ba-msg'); if(msg) msg.textContent='Could not load accounts: '+e.message; });
+}
+var baRefresh=document.getElementById('ba-refresh'); if(baRefresh) baRefresh.addEventListener('click', loadAccounts);
+window.addEventListener('fluxq:env-changed', function(){ loadAccounts(); loadBrokerConfig(); });
+loadBrokerConfig(); loadSymbols(); loadAssets(); loadAccounts();
 loadEmail();
 {% endblock %}

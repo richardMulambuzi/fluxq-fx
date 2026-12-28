@@ -109,10 +109,10 @@ class NestedBlockTests(SimpleTestCase):
 
     def test_instrument_routing_fx_vs_crypto(self):
         fx = _signal(symbol="EURUSD").to_dict_v1()["instrument"]
-        self.assertEqual((fx["coin"], fx["exchange"], fx["pricePrecision"]), ("EUR", "pepperstone", 5))
+        self.assertEqual((fx["coin"], fx["exchange"], fx["pricePrecision"]), ("EUR", "ctrader", 5))
 
         gold = _signal(symbol="XAUUSD").to_dict_v1()["instrument"]
-        self.assertEqual((gold["coin"], gold["exchange"], gold["pricePrecision"]), ("XAU", "pepperstone", 2))
+        self.assertEqual((gold["coin"], gold["exchange"], gold["pricePrecision"]), ("XAU", "ctrader", 2))
 
         crypto = _signal(symbol="BTCUSDT").to_dict_v1()["instrument"]
         self.assertEqual((crypto["coin"], crypto["exchange"]), ("BTC", "binance"))

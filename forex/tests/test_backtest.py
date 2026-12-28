@@ -216,7 +216,8 @@ class CollectSnapshotTests(SimpleTestCase):
             sig, idx=0, levels=first, risk_per_trade=0.01, current_balance=10000.0
         )
         self.assertEqual(trade["entry"], 100.0)
-        self.assertEqual(trade["stop_loss"], 99.0)
+        # 1R partial banks half and moves the remainder's stop to breakeven.
+        self.assertEqual(trade["stop_loss"], 100.0)
         self.assertEqual(trade["take_profit"], 102.0)
         self.assertEqual(trade["evidence"]["analyzer"], "snr")
         self.assertEqual(trade["outcome"], "win")

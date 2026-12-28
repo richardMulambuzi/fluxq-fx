@@ -212,7 +212,7 @@ def _m15_buy_no_target() -> list[dict]:
 # book rule 1 has a choice: the nearer 1.3170 (unfresh) or the farther 1.3200
 # (fresh).  The book says fresh wins.
 def _m15_buy_with_overhead() -> list[dict]:
-    ots = _ots_spread(13, cutoff_at=5)
+    ots = _ots_spread(12, cutoff_at=5)
     return [
         _cand(1.3150, 1.3205, 1.3140, 1.3200, ots[0], M15),   # A anchor 1
         _cand(1.3200, 1.3203, 1.3175, 1.3180, ots[1], M15),   # A anchor 2 → fresh 1.3200
@@ -226,7 +226,6 @@ def _m15_buy_with_overhead() -> list[dict]:
         _cand(1.3030, 1.3035, 1.3015, 1.3032, ots[9], M15),   # RETEST of zone
         _cand(1.3030, 1.3045, 1.3028, 1.3040, ots[10], M15),  # entry
         _cand(1.3040, 1.3050, 1.3035, 1.3045, ots[11], M15),
-        _cand(1.3045, 1.3050, 1.3040, 1.3048, ots[12], M15),
     ]
 
 def _engine_with(candles: dict[int, list[dict]]) -> SignalEngine:
@@ -882,7 +881,7 @@ class EvaluateSnrTests(SimpleTestCase):
                 strategy="malysian",
             )]
 
-        eng._evaluate_order_block_retest = fake_ob
+        eng._engine_for_mode("malysian")._evaluate_order_block_retest = fake_ob
         signals = eng.evaluate("AUDJPY", "malysian", closed_tf=900, skip_status=True)
         self.assertTrue(moved["called"])
         self.assertTrue(

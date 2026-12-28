@@ -247,7 +247,6 @@ class _LeafStrategy(Strategy):
     leaf_engine: Any = None
     leaf_config: Any = None
     tf_seconds: int = 900
-    config: dict[str, Any] = {}
 
     def _leaf_ctx(self, symbol: str, engine: Any) -> dict[str, Any]:
         """Extra analyse() inputs this concept needs. Most need none."""
@@ -257,8 +256,8 @@ class _LeafStrategy(Strategy):
         candles = candles_for(engine, symbol, self.tf_seconds)
         if len(candles) < 3:
             return []
-        config = with_overrides(self.leaf_config, self.config)
-        if "pip_size" not in self.config:
+        config = with_overrides(self.leaf_config, self.params)
+        if "pip_size" not in self._explicit_params:
             config = with_symbol_pip_size(config, symbol)
         try:
             return run_leaf(
@@ -291,6 +290,8 @@ class IctPremiumDiscountStrategy(_LeafStrategy):
     name = "ict_premium_discount"
     leaf_engine = PremiumDiscountEngine
     leaf_config = DEFAULT_PREMIUM_DISCOUNT_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_PREMIUM_DISCOUNT_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_PREMIUM_DISCOUNT_CONFIG)}
     tf_seconds = 900
 
     def evaluate(
@@ -324,6 +325,8 @@ class IctOteStrategy(_LeafStrategy):
     name = "ict_ote"
     leaf_engine = OTEEngine
     leaf_config = DEFAULT_OTE_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_OTE_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_OTE_CONFIG)}
     tf_seconds = 900
 
     def evaluate(
@@ -357,6 +360,8 @@ class IctDolStrategy(_LeafStrategy):
     name = "ict_dol"
     leaf_engine = DOLEngine
     leaf_config = DEFAULT_DOL_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_DOL_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_DOL_CONFIG)}
     tf_seconds = 3600
 
     def evaluate(
@@ -394,6 +399,8 @@ class IctDailyBiasStrategy(_LeafStrategy):
     name = "ict_daily_bias"
     leaf_engine = DailyBiasEngine
     leaf_config = DEFAULT_DAILY_BIAS_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_DAILY_BIAS_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_DAILY_BIAS_CONFIG)}
     tf_seconds = 14400
 
     def evaluate(
@@ -429,6 +436,8 @@ class IctOrderBlockRetestStrategy(_LeafStrategy):
     name = "ict_order_block_retest"
     leaf_engine = OrderBlockRetestEngine
     leaf_config = DEFAULT_ORDER_BLOCK_RETEST_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_ORDER_BLOCK_RETEST_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_ORDER_BLOCK_RETEST_CONFIG)}
     tf_seconds = 900
 
     def evaluate(self, symbol, context=None, engine=None, for_signals=False):
@@ -451,6 +460,8 @@ class IctFvgEntryStrategy(_LeafStrategy):
     name = "ict_fvg_entry"
     leaf_engine = FVGEntryEngine
     leaf_config = DEFAULT_FVG_ENTRY_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_FVG_ENTRY_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_FVG_ENTRY_CONFIG)}
     tf_seconds = 900
 
     def evaluate(self, symbol, context=None, engine=None, for_signals=False):
@@ -473,6 +484,8 @@ class IctBreakerReversalStrategy(_LeafStrategy):
     name = "ict_breaker_reversal"
     leaf_engine = BreakerReversalEngine
     leaf_config = DEFAULT_BREAKER_REVERSAL_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_BREAKER_REVERSAL_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_BREAKER_REVERSAL_CONFIG)}
     tf_seconds = 900
 
     def evaluate(self, symbol, context=None, engine=None, for_signals=False):
@@ -495,6 +508,8 @@ class IctMitigationEntryStrategy(_LeafStrategy):
     name = "ict_mitigation_entry"
     leaf_engine = MitigationEntryEngine
     leaf_config = DEFAULT_MITIGATION_ENTRY_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_MITIGATION_ENTRY_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_MITIGATION_ENTRY_CONFIG)}
     tf_seconds = 900
 
     def evaluate(self, symbol, context=None, engine=None, for_signals=False):
@@ -517,6 +532,8 @@ class IctSupplyDemandZoneStrategy(_LeafStrategy):
     name = "ict_supply_demand_zone"
     leaf_engine = SupplyDemandZoneEngine
     leaf_config = DEFAULT_SUPPLY_DEMAND_ZONE_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_SUPPLY_DEMAND_ZONE_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_SUPPLY_DEMAND_ZONE_CONFIG)}
     tf_seconds = 900
 
     def evaluate(self, symbol, context=None, engine=None, for_signals=False):
@@ -539,6 +556,8 @@ class IctPremiumDiscountEntryStrategy(_LeafStrategy):
     name = "ict_premium_discount_entry"
     leaf_engine = PremiumDiscountEntryEngine
     leaf_config = DEFAULT_PREMIUM_DISCOUNT_ENTRY_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_PREMIUM_DISCOUNT_ENTRY_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_PREMIUM_DISCOUNT_ENTRY_CONFIG)}
     tf_seconds = 900
 
     def evaluate(self, symbol, context=None, engine=None, for_signals=False):
@@ -561,6 +580,8 @@ class IctInducementResistantStrategy(_LeafStrategy):
     name = "ict_inducement_resistant"
     leaf_engine = InducementResistantEngine
     leaf_config = DEFAULT_INDUCEMENT_RESISTANT_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_INDUCEMENT_RESISTANT_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_INDUCEMENT_RESISTANT_CONFIG)}
     tf_seconds = 900
 
     def evaluate(self, symbol, context=None, engine=None, for_signals=False):
@@ -583,6 +604,8 @@ class IctBosContinuationStrategy(_LeafStrategy):
     name = "ict_bos_continuation"
     leaf_engine = BOSContinuationEngine
     leaf_config = DEFAULT_BOS_CONTINUATION_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_BOS_CONTINUATION_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_BOS_CONTINUATION_CONFIG)}
     tf_seconds = 900
 
     def evaluate(self, symbol, context=None, engine=None, for_signals=False):
@@ -605,6 +628,8 @@ class IctMtfTopDownStrategy(_LeafStrategy):
     name = "ict_mtf_top_down"
     leaf_engine = MtfTopDownEngine
     leaf_config = DEFAULT_MTF_TOP_DOWN_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_MTF_TOP_DOWN_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_MTF_TOP_DOWN_CONFIG)}
     tf_seconds = 900
 
     def evaluate(self, symbol, context=None, engine=None, for_signals=False):
@@ -627,6 +652,8 @@ class IctSweepMssStrategy(_LeafStrategy):
     name = "ict_sweep_mss"
     leaf_engine = SweepMSSEngine
     leaf_config = DEFAULT_SWEEP_MSS_CONFIG
+    PARAMS = tuple(f.name for f in fields(DEFAULT_SWEEP_MSS_CONFIG))
+    DEFAULT_PARAMS = {f.name: f.default for f in fields(DEFAULT_SWEEP_MSS_CONFIG)}
     tf_seconds = 900
 
     def _leaf_ctx(self, symbol: str, engine: Any) -> dict[str, Any]:

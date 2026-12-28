@@ -31,7 +31,7 @@
 | `forex/broker/health.py` | `ProviderHealth.to_dict()` — ISO-8601 UTC wire convention (lines 47–59) |
 | `forex/broker/factory.py` | `TradingProviderFactory.switch()` — provider-switch detection source (§6.5 spec) |
 | `forex/broker/providers/mock.py` | 1000-tick buffer (lines 218–220), fail modes (281–300), tick loop (443–462) |
-| `forex/broker/providers/pepperstone.py` | `_run_query` subprocess worker (215–306), ClickHouse `get_ticks` (564–596) |
+| `forex/broker/providers/ctrader.py` | `_run_query` subprocess worker (215–306), ClickHouse `get_ticks` (564–596) |
 | `forex/broker/views.py` | Response envelope `{status, message, data, errors}` (lines 22–23), `_broker_error_response` HTTP mapping (94–116), staff check pattern (465–476), symbol allowlist (49) |
 | `forex/ticks_views.py` | `SYMBOL_PATTERN` (46), `MAX_TIMESTAMP_SKEW` (125), chart-data limits (59–60) |
 | `forex/broker/config.py` | `TRADING_PROVIDER` (default `mock`), `TRADING_MODE` (demo\|paper\|live) |
@@ -99,7 +99,7 @@ def get_ticks_range(
       When the window contains fewer than ``limit`` ticks, all of them
       are returned (a short page means "no more data in window").
     * ``limit`` is clamped to the provider's per-request capability
-       (Mock: 1000; Pepperstone: query-worker defined; generic cap 1000 when
+       (Mock: 1000; cTrader: query-worker defined; generic cap 1000 when
        ``supports_ticks_range``). Providers do NOT page internally — one call,
        one page.
     * Ordering is chronological (oldest first). ``ts[i] <= ts[i+1]``.
@@ -136,7 +136,7 @@ def get_ticks_range(
                  capability signal, never a provider failure.
 
     Health: on success record via ProviderHealthMonitor.record_market_data();
-    on failure record_error(...) — existing pattern (pepperstone.py:303,
+    on failure record_error(...) — existing pattern (ctrader.py:303,
     mock.py:296-300).
     """
     raise NotImplementedError(
@@ -164,7 +164,7 @@ def get_ticks_range(
 
 | Provider | `supports_ticks_range` | Implementation |
 |---|---|---|
-| **Pepperstone** (`providers/pepperstone.py`) | `True` **only after** the query-worker history extension lands; `False` today | Query-plane extension: add a `ticks_range` query type to `forex.pepperstone.query_worker` (params `{symbol, start_epoch_ms, end_epoch_ms, limit}`) and implement `get_ticks_range` via `self._run_query("ticks_range", params)` (pepperstone.py lines 215–306). Map rows → `MarketTick` with `last = bid` (existing convention, pepperstone.py:592). One-shot subprocess ≈ 1–2 s/call → the planner rate-limits and recovery tolerates slow backfill (spec §7.1). Until the worker ships, keep `supports_ticks_range = False`. |
+| **cTrader** (`providers/ctrader.py`) | `True` **only after** the query-worker history extension lands; `False` today | Query-plane extension: add a `ticks_range` query type to `forex.ctrader.query_worker` (params `{symbol, start_epoch_ms, end_epoch_ms, limit}`) and implement `get_ticks_range` via `self._run_query("ticks_range", params)` (ctrader.py lines 215–306). Map rows → `MarketTick` with `last = bid` (existing convention, ctrader.py:592). One-shot subprocess ≈ 1–2 s/call → the planner rate-limits and recovery tolerates slow backfill (spec §7.1). Until the worker ships, keep `supports_ticks_range = False`. |
 | **Mock** (`providers/mock.py`) | `True` | Deterministic synthetic history generator: seeded random walk (seed derived from `(symbol, start, end, limit)` for reproducible tests — spec §9.3 uses Mock as the deterministic vehicle), fixed cadence (1 tick/s, mock-internal), covering `[start, end]`, oldest-first, at most `min(limit, 1000)` ticks (1000 = buffer cap, spec §5.6/§7.1). Honors `set_fail_mode` via `_check_fail_mode` (mock.py:281–300) so GAP/BACKFILLING paths are exercisable (spec §9.3). May return partial windows; the engine tolerates unfilled gaps (spec §5.6). |
 
 ### 2.4 NotImplementedError / graceful contract (binding)
@@ -200,7 +200,7 @@ class TickNormalizer(Protocol):
     """Provider-native payload → canonical MarketTick (or drop).
 
     Refinement of spec §5.1: the input is the RAW provider payload
-     (Pepperstone query-worker row, Mock internal tick, or generic provider
+     (cTrader query-worker row, Mock internal tick, or generic provider
      WS tick msg), not a pre-normalized MarketTick — the engine accepts
      payloads directly from provider callback threads / backfill rows (spec
      §1.1 pipeline: Provider Adapter → Tick Normalizer → Engine).
@@ -222,7 +222,7 @@ class TickNormalizer(Protocol):
           - unparseable provider payload (missing quote/epoch, wrong shape)
 
         ``raw`` is provider-native and opaque to the engine:
-          - Pepperstone: query-worker history row
+          - cTrader: query-worker history row
             ``{"timestamp", "bid", "ask", "last"}``
           - Mock: internal ``MarketTick`` (pass-through)
           - Generic: provider WS ``tick`` message dict
@@ -240,7 +240,7 @@ class TickNormalizer(Protocol):
         Refinement of spec §5.1: takes ``raw`` as well as ``tick`` because
         the canonical :class:`MarketTick` (models.py:202-216) has NO ``seq``
         field — the provider id exists only in the raw payload. Derivation
-        is pure (no state): Pepperstone → deal/tick id when present else -1;
+        is pure (no state): cTrader → deal/tick id when present else -1;
         Mock → -1; generic providers → -1 when no tick id is carried.
         """
 ```
@@ -553,7 +553,7 @@ an `"event"` discriminator. Datetimes render as ISO-8601 UTC strings
 {
   "event": "tick_committed",
   "symbol": "EURUSD",
-  "provider": "pepperstone",
+  "provider": "ctrader",
   "bid": 1.08501,
   "ask": 1.08512,
   "last": 1.08501,
@@ -634,7 +634,7 @@ Emitted per page (spec §5.4).
 {
   "event": "provider_switched",
   "old_provider": "mock",
-  "new_provider": "pepperstone"
+  "new_provider": "ctrader"
 }
 ```
 
@@ -671,7 +671,7 @@ Response `200`:
   "message": "Sync engine status",
   "data": {
     "engine_running": true,
-    "active_provider": "pepperstone",
+    "active_provider": "ctrader",
     "mode": "demo",
     "window": {
       "max_ticks": 3400000,
@@ -728,7 +728,7 @@ Success `200`:
     "returned": 500,
     "ticks": [
       {
-        "provider": "pepperstone",
+        "provider": "ctrader",
         "symbol": "EURUSD",
         "bid": 1.08501,
         "ask": 1.08512,
@@ -825,12 +825,12 @@ class SyncErrorCode(str, Enum):
 Summary of what each provider must expose for the engine (all additive,
 none breaking):
 
-### 8.1 Pepperstone (`providers/pepperstone.py`)
+### 8.1 cTrader (`providers/ctrader.py`)
 
 - **Query-worker history extension**: add a `ticks_range` query type to
-  `forex.pepperstone.query_worker` (one-shot subprocess, params
+  `forex.ctrader.query_worker` (one-shot subprocess, params
   `{symbol, start_epoch_ms, end_epoch_ms, limit}`); implement
-  `get_ticks_range` via `_run_query` (pepperstone.py:215–306). Until the
+  `get_ticks_range` via `_run_query` (ctrader.py:215–306). Until the
   worker ships, `supports_ticks_range = False` → planner fallback to
   `get_ticks(limit)` (spec §5.6, §7.1 "query worker history extension").
 - The subprocess cost (~1–2 s/call) is the planner's rate-limiting input
@@ -896,7 +896,7 @@ none breaking):
   isolation (§9.2).
 - **Integration**: Mock `set_fail_mode("network")` mid-stream →
   GAP → BACKFILLING → LIVE; boundary-duplicate injection; late-tick
-  injection; `factory.switch("mock"→"pepperstone"→"mock")` → RESET (spec §9.3).
+  injection; `factory.switch("mock"→"ctrader"→"mock")` → RESET (spec §9.3).
 - **API**: `/api/sync/*` contract tests against the §7 schemas; error-code
   mapping table §7.4.
 

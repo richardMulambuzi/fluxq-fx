@@ -14,7 +14,7 @@ Owns (spec §5.5 / §5.6 / §6.4 / §8):
   * **backfill orchestration** — cold start (``SYNCING_HISTORY``), gap
     recovery (``GAP → BACKFILLING`` from ``last_accepted_ts → now``) and
     provider-switch re-backfill (``RESET → SYNCING_HISTORY``), driven via the
-    provider's ``backfill_ticks`` generator when present (e.g. Pepperstone), else
+    provider's ``backfill_ticks`` generator when present (e.g. cTrader), else
     ``get_ticks_range`` paging, else the ``get_ticks(limit)`` fallback
     (spec §5.6 / contracts §2.4);
   * **progress reporting** — ``backfill_progress`` events per batch carrying
@@ -463,7 +463,7 @@ class BackfillWorker:
     ) -> Iterator[list[MarketTick]]:
         """Yield batches for a cold-start window ``[now - days, now]``.
 
-        Prefers the provider's ``backfill_ticks`` generator (e.g. Pepperstone — walks
+        Prefers the provider's ``backfill_ticks`` generator (e.g. cTrader — walks
         backward from now in paged windows, reconnecting fresh OTP every N
         requests); falls back to ``get_ticks_range`` forward paging, then the
         ``get_ticks(limit)`` best-effort fallback (spec §5.6). Each page

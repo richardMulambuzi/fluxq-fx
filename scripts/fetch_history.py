@@ -9,7 +9,7 @@ Usage (from project root):
     END    : YYYY-MM-DD (UTC, inclusive)
     OUT    : output csv path
 
-Requires Pepperstone env vars (source the project .env first) and run from
+Requires cTrader env vars (source the project .env first) and run from
 the project root:
   set -a && source .env && set +a && python scripts/fetch_history.py ...
 """
@@ -44,7 +44,7 @@ def _worker(symbol, start_ms, end_ms, tf, attempts=4):
     last = None
     for i in range(attempts):
         proc = subprocess.run(
-            [sys.executable, "-m", "forex.pepperstone.query_worker",
+            [sys.executable, "-m", "forex.ctrader.query_worker",
              "ticks_range", json.dumps(params)],
             capture_output=True, text=True, timeout=180,
         )

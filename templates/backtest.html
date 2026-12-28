@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block page_title %}Backtest - FluxQ FX{% endblock %}
+{% block page_sub %}backtest{% endblock %}
+{% block hero_variant %}hero-compact{% endblock %}
+{% block hero_eyebrow %}RESEARCH / BACKTEST{% endblock %}
+{% block hero_title %}Test before <span class="accent-word">risk.</span>{% endblock %}
+{% block hero_lead %}Run strategy backtests on historical candles, apply spread/fee costs, and send every trade to the journal.{% endblock %}
+{% block hero_meta %}<span class="hero-pill">Cost-aware</span><span class="hero-pill ghost">Journaled trades</span>{% endblock %}
+{% block hero_note %}FluxQ FX · Backtest lab{% endblock %}
+
+{% block body %}
+  <section class="panel reveal">
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">Run backtest</span>
+        <h2>Upload candles CSV</h2>
+        <p class="sub" style="margin-top:8px;">CSV columns: open_time/open/high/low/close (volume optional). Trades are saved and appear in Journal.</p>
+      </div>
+    </div>
+    <div class="card-surface" style="padding:18px;">
+      <form id="bt-form" style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-items:end;">
+        <label>Symbol<input class="select-premium" name="symbol" id="bt-symbol" value="EURUSD" required></label>
+        <label>Strategy<input class="select-premium" name="strategies" id="bt-strategies" value="malysian" placeholder="malysian,Moving_averages"></label>
+        <label>Base TF seconds<input class="select-premium" name="base_timeframe" id="bt-tf" value="60"></label>
+        <label>Spread (pips)<input class="select-premium" name="spread_pips" id="bt-spread" value="0"></label>
+        <label>Commission/side USD<input class="select-premium" name="commission_per_side_usd" id="bt-comm" value="0"></label>
+        <label>Slippage (pips)<input class="select-premium" name="slippage_pips" id="bt-slip" value="0"></label>
+        <label style="grid-column:1/-1;">Candles CSV<input class="select-premium" type="file" name="file" id="bt-file" accept=".csv" required></label>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary" id="bt-run">Run backtest</button>
+          <a class="btn btn-outline" href="{% url 'console-journal' %}">Open Journal</a>
+          <span class="muted" id="bt-status"></span>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="panel reveal">
+    <div class="section-head">
+      <div>
+        <span class="section-kicker">Risk / Limits</span>
+        <h2>Backtest & trade execution limits</h2>
+        <p class="sub" style="margin-top:8px;">DB-backed source of truth for risk/execution limits.</p>
+      </div>
+    </div>
+    <div class="card-surface" style="padding:18px;">
+      <div id="risk-cfg-msg" class="muted" style="margin-bottom:10px;"></div>
+      <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-items:end;">
+        <label>RISK_STARTING_BALANCE<input class="select-premium" id="rc-balance"></label>
+        <label>RISK_MAX_DAILY_LOSS_PCT<input class="select-premium" id="rc-maxloss"></label>
+        <label>RISK_MAX_SPREAD_PIPS<input class="select-premium" id="rc-maxspread"></label>
+        <label>RISK_ACCOUNT_ID<input class="select-premium" id="rc-account"></label>
+        <div><button type="button" class="btn btn-primary" id="rc-save">Save risk config</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="banner reveal" id="bt-stats" style="display:none;">
+    <div class="cell"><span class="k">Trades</span><span class="big n" id="bt-total">-</span></div>
+    <div class="cell"><span class="k">Win rate</span><span class="big n" id="bt-win">-</span></div>
+    <div class="cell"><span class="k">Net P/L</span><span class="big n" id="bt-pnl">-</span></div>
+    <div class="cell"><span class="k">Final balance</span><span class="big n" id="bt-bal">-</span></div>
+    <div class="cell"><span class="k">Best strategy</span><span class="big" id="bt-best">-</span></div>
+  </section>
+
+  <section class="panel reveal">
+    <div class="section-head">
+      <div><span class="section-kicker">Results</span><h2>Backtest trades <span class="muted" id="bt-meta"></span></h2>
+      <p class="sub" style="margin-top:8px;">Each trade is recorded by the backtest engine and available in the Journal.</p></div>
+    </div>
+    <div class="card-surface" style="padding:0;overflow:hidden;">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Cost</th><th class="n">P/L</th><th>Outcome</th></tr></thead>
+          <tbody id="bt-rows"><tr><td colspan="9" class="empty-row">Run a backtest to see trades.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+{% endblock %}
+
+{% block page_js %}
+function getCookie(name){
+  var m=document.cookie.match('(^|;)\\s*'+name+'\\s*=\\s*([^;]+)');
+  return m ? m.pop() : '';
+}
+function renderBacktest(payload){
+  var trades=(payload && payload.trades) || [];
+  var wins=trades.filter(function(t){return String(t.outcome).toLowerCase()==='win';}).length;
+  var closed=trades.filter(function(t){return ['win','loss'].indexOf(String(t.outcome).toLowerCase())>=0;}).length;
+  document.getElementById('bt-stats').style.display='';
+  text('bt-total', String(trades.length));
+  text('bt-win', closed ? Math.round((wins/closed)*100)+'%' : '-');
+  text('bt-pnl', (payload.total_pnl>=0?'+':'') + Number(payload.total_pnl||0).toFixed(2));
+  text('bt-bal', Number(payload.final_balance||0).toFixed(2));
+  document.getElementById('bt-best').textContent = payload.best_strategy || '-';
+  var meta=document.getElementById('bt-meta');
+  var cm=payload.cost_model||{};
+  if(meta) meta.textContent = trades.length ? '('+trades.length+' trades, recorded to journal · spread '+(cm.spread_source||'fee_schedule')+')' : '';
+  rows('bt-rows', trades, function(t){
+    var o=String(t.outcome||'').toLowerCase();
+    var cls=o==='win'?'buy':(o==='loss'?'sell':'');
+    var pnl=Number(t.pnl||0);
+    return td(esc(t.exit_time || t.entry_time || '-')) + td(esc(t.symbol || document.getElementById('bt-symbol').value || '-')) + td(esc(t.direction||t.side||'-'))
+      + td(esc(t.strategy||'-'))
+      + td(fmt(t.entry,5),'n') + td(fmt(t.exit,5),'n') + td(fmt(t.cost_usd,4),'n')
+      + td((pnl>=0?'+':'')+pnl.toFixed(2),'n '+cls)
+      + '<td class="'+cls+'">'+esc(o||'-')+'</td>';
+  }, 9, 'No trades produced.');
+}
+
+function getCsrf(){ var m=document.cookie.match(/(?:^|; )csrftoken=([^;]+)/); return m?decodeURIComponent(m[1]):''; }
+function postJson(url, body){ return fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':getCsrf()},body:JSON.stringify(body)}).then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); }); }
+function loadRiskConfig(){
+  return get('/api/settings/runtime-config/?group=risk_backtest').then(function(d){
+    var c=(d&&d.config)||{};
+    document.getElementById('rc-balance').value=c.RISK_STARTING_BALANCE||'';
+    document.getElementById('rc-maxloss').value=c.RISK_MAX_DAILY_LOSS_PCT||'';
+    document.getElementById('rc-maxspread').value=c.RISK_MAX_SPREAD_PIPS||'';
+    document.getElementById('rc-account').value=c.RISK_ACCOUNT_ID||'';
+  }).catch(function(e){ var m=document.getElementById('risk-cfg-msg'); if(m) m.textContent='Could not load risk config: '+e.message; });
+}
+var rcSave=document.getElementById('rc-save');
+if(rcSave) rcSave.addEventListener('click', function(){
+  var msg=document.getElementById('risk-cfg-msg'); if(msg) msg.textContent='Saving…';
+  postJson('/api/settings/runtime-config/?group=risk_backtest',{group:'risk_backtest', values:{RISK_STARTING_BALANCE:document.getElementById('rc-balance').value.trim(), RISK_MAX_DAILY_LOSS_PCT:document.getElementById('rc-maxloss').value.trim(), RISK_MAX_SPREAD_PIPS:document.getElementById('rc-maxspread').value.trim(), RISK_ACCOUNT_ID:document.getElementById('rc-account').value.trim()}})
+    .then(function(res){ if(msg) msg.textContent=(res.d&&res.d.message)||(res.ok?'Saved.':'Failed.'); });
+});
+loadRiskConfig();
+
+document.getElementById('bt-form').addEventListener('submit', async function(e){
+  e.preventDefault();
+  var status=document.getElementById('bt-status');
+  var btn=document.getElementById('bt-run');
+  status.textContent='Running…'; btn.disabled=true;
+  try{
+    var fd=new FormData();
+    fd.append('file', document.getElementById('bt-file').files[0]);
+    fd.append('symbol', document.getElementById('bt-symbol').value);
+    fd.append('strategies', document.getElementById('bt-strategies').value);
+    fd.append('base_timeframe', document.getElementById('bt-tf').value);
+    fd.append('spread_pips', document.getElementById('bt-spread').value);
+    fd.append('commission_per_side_usd', document.getElementById('bt-comm').value);
+    fd.append('slippage_pips', document.getElementById('bt-slip').value);
+    var res=await fetch('/api/backtest/upload/', {method:'POST', body:fd, headers:{'X-CSRFToken': getCookie('csrftoken')}});
+    var data=await res.json();
+    if(!res.ok || !data.success){ throw new Error((data && (data.message || JSON.stringify(data.errors||data))) || 'Backtest failed'); }
+    var payload=data.data || data;
+    renderBacktest(payload);
+    status.textContent='Done. Trades recorded to journal (result #'+(payload.id||'-')+').';
+  }catch(err){
+    status.textContent='Error: '+(err && err.message ? err.message : String(err));
+  }finally{ btn.disabled=false; }
+});
+{% endblock %}

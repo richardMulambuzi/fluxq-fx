@@ -453,7 +453,7 @@ def provider_switch(request):
     POST /api/provider/switch/ — switch the active provider at runtime.
 
     Staff only (``request.user.is_staff``). Body: ``{"provider": "mock"}`` —
-    valid providers: ``mock``, ``pepperstone``. Unknown providers
+    valid providers: ``mock``, ``ctrader``. Unknown providers
     are rejected by the factory with the error envelope.
 
     The switch is process-wide (the factory caches the active provider), so
@@ -480,7 +480,7 @@ def provider_switch(request):
         return Response(
             {
                 "status": "error",
-                "message": "provider is required (mock or pepperstone)",
+                "message": "provider is required (mock or ctrader)",
                 "data": None,
                 "errors": None,
             },

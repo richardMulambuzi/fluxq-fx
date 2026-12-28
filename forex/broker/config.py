@@ -20,13 +20,20 @@ from forex.broker.models import ProviderName, TradingMode
 
 logger = logging.getLogger("forex.broker.config")
 
-# Environment variables required per provider (names only — never values).
-PEPPERSTONE_REQUIRED_ENV = [
-    "PEPPERSTONE_CLIENT_ID",
-    "PEPPERSTONE_CLIENT_SECRET",
-    "PEPPERSTONE_ACCESS_TOKEN",
-    "PEPPERSTONE_REFRESH_TOKEN",
+# Canonical cTrader credential env vars (legacy PEPPERSTONE_* accepted as fallback).
+CTRADER_REQUIRED_ENV = [
+    "CTRADER_CLIENT_ID",
+    "CTRADER_CLIENT_SECRET",
+    "CTRADER_ACCESS_TOKEN",
+    "CTRADER_REFRESH_TOKEN",
 ]
+
+_LEGACY_ENV_ALIASES = {
+    "CTRADER_CLIENT_ID": "PEPPERSTONE_CLIENT_ID",
+    "CTRADER_CLIENT_SECRET": "PEPPERSTONE_CLIENT_SECRET",
+    "CTRADER_ACCESS_TOKEN": "PEPPERSTONE_ACCESS_TOKEN",
+    "CTRADER_REFRESH_TOKEN": "PEPPERSTONE_REFRESH_TOKEN",
+}
 
 # Placeholder values that count as "missing" credentials (e.g. values left in
 # .env from a template). Any value starting with "your_" is treated as a
@@ -43,6 +50,11 @@ def _is_placeholder(value: str) -> bool:
     if normalized in _PLACEHOLDER_EXACT:
         return True
     return normalized.startswith(_PLACEHOLDER_PREFIX)
+
+
+def _normalize_provider(name: str) -> str:
+    normalized = (name or "").strip().lower()
+    return "ctrader" if normalized == "pepperstone" else normalized
 
 
 @dataclass
@@ -69,23 +81,23 @@ class TradingConfig:
             (default ``"mock"``).
         mode: Execution mode via ``TRADING_MODE`` (default ``DEMO``; invalid
             values fall back to ``DEMO`` with a warning).
-        pepperstone / mock: Per-provider :class:`ProviderConfig`.
+        ctrader / mock: Per-provider :class:`ProviderConfig`.
     """
 
     def __init__(
         self,
         active_provider: str = "mock",
         mode: TradingMode = TradingMode.DEMO,
-        pepperstone: ProviderConfig | None = None,
+        ctrader: ProviderConfig | None = None,
         mock: ProviderConfig | None = None,
     ) -> None:
-        self.active_provider = active_provider
+        self.active_provider = _normalize_provider(active_provider) or "mock"
         self.mode = mode
-        self.pepperstone = pepperstone or ProviderConfig(
-            name="pepperstone",
+        self.ctrader = ctrader or ProviderConfig(
+            name="ctrader",
             enabled=False,
             mode=mode,
-            requires=list(PEPPERSTONE_REQUIRED_ENV),
+            requires=list(CTRADER_REQUIRED_ENV),
         )
         self.mock = mock or ProviderConfig(
             name="mock",
@@ -94,6 +106,11 @@ class TradingConfig:
             requires=[],
             credentials_valid=True,
         )
+
+    @property
+    def pepperstone(self) -> ProviderConfig:
+        """Deprecated alias for :attr:`ctrader`."""
+        return self.ctrader
 
     # ------------------------------------------------------------------
     # Construction
@@ -106,7 +123,7 @@ class TradingConfig:
         provider's credentials (present + non-empty + not a placeholder).
         """
         provider_raw = os.environ.get("TRADING_PROVIDER", "mock").strip().lower()
-        active_provider = provider_raw or "mock"
+        active_provider = _normalize_provider(provider_raw) or "mock"
         if active_provider not in ProviderName._value2member_map_:
             logger.warning(
                 "TRADING_PROVIDER=%r is not a known provider; the factory will "
@@ -125,8 +142,8 @@ class TradingConfig:
             )
             mode = TradingMode.DEMO
 
-        pepperstone = cls._build_provider_config(
-            name="pepperstone", mode=mode, requires=PEPPERSTONE_REQUIRED_ENV
+        ctrader = cls._build_provider_config(
+            name="ctrader", mode=mode, requires=CTRADER_REQUIRED_ENV
         )
         mock = ProviderConfig(
             name="mock",
@@ -139,7 +156,7 @@ class TradingConfig:
         return cls(
             active_provider=active_provider,
             mode=mode,
-            pepperstone=pepperstone,
+            ctrader=ctrader,
             mock=mock,
         )
 
@@ -166,7 +183,10 @@ class TradingConfig:
         """
         errors: list[str] = []
         for var in requires:
-            value = os.environ.get(var, "")
+            legacy = _LEGACY_ENV_ALIASES.get(var)
+            value = os.environ.get(var, "") or (
+                os.environ.get(legacy, "") if legacy else ""
+            )
             if not value.strip():
                 errors.append(f"{var} is missing or empty")
             elif _is_placeholder(value):
@@ -180,8 +200,9 @@ class TradingConfig:
     # ------------------------------------------------------------------
     def get_provider(self, provider_name: str) -> ProviderConfig | None:
         """Return the :class:`ProviderConfig` for a provider name, or ``None``."""
-        for provider in (self.pepperstone, self.mock):
-            if provider.name == provider_name:
+        normalized = _normalize_provider(provider_name)
+        for provider in (self.ctrader, self.mock):
+            if provider.name == normalized:
                 return provider
         return None
 
@@ -261,7 +282,7 @@ class TradingConfig:
                     "validation_errors": list(provider.validation_errors),
                     "requires": list(provider.requires),
                 }
-                for provider in (self.pepperstone, self.mock)
+                for provider in (self.ctrader, self.mock)
             },
             "safety_warnings": self.safety_check(),
         }
@@ -274,7 +295,7 @@ class TradingConfig:
 
 
 __all__ = [
-    "PEPPERSTONE_REQUIRED_ENV",
+    "CTRADER_REQUIRED_ENV",
     "ProviderConfig",
     "TradingConfig",
 ]

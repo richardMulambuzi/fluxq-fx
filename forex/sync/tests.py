@@ -6,7 +6,7 @@ Covers, in order:
 * ``forex.sync.config``     - :class:`SyncConfig` env resolution, aliases,
   invalid-value fallbacks and per-symbol gap-threshold overrides.
 * ``forex.sync.normalizer`` - :class:`TickNormalizer` payload extraction
-  (Pepperstone rows, generic dicts, MarketTick pass-through) and validation
+  (cTrader rows, generic dicts, MarketTick pass-through) and validation
   drop rules (spec §5.1 / contracts §3).
 * ``forex.sync.storage``    - :class:`SegmentStore` invariants: I1 ordering,
   I2 dedup (``ts_seq`` / ``ts_price``), I4 dual-boundary eviction, I6
@@ -318,7 +318,7 @@ class TickNormalizerTests(_SyncTestCase):
             min_ts=0, max_future_skew_seconds=300.0, dedup_key="ts_seq"
         )
 
-    def test_pepperstone_row(self) -> None:
+    def test_ctrader_row(self) -> None:
         raw = {
             "timestamp": "2026-01-01T00:00:00Z",
             "bid": 1.1,
@@ -326,11 +326,11 @@ class TickNormalizerTests(_SyncTestCase):
             "last": 1.10005,
             "deal_id": 42,
         }
-        tick = self.normalizer.normalize(raw, "pepperstone", "EURUSD")
+        tick = self.normalizer.normalize(raw, "ctrader", "EURUSD")
         self.assertIsNotNone(tick)
         assert tick is not None
         self.assertEqual(tick.symbol, "EURUSD")
-        self.assertEqual(tick.provider, "pepperstone")
+        self.assertEqual(tick.provider, "ctrader")
         self.assertEqual(tick.bid, 1.1)
         self.assertEqual(tick.ask, 1.1001)
         self.assertEqual(tick.last, 1.10005)
@@ -486,9 +486,9 @@ class SegmentStoreTests(_SyncTestCase):
         self.assertEqual([to_epoch_ms(t.timestamp) for t in snap], [1000, 2000, 3000])
 
     # ponytail: legacy plan-T5 sync engine is dead code (nothing starts it at
-    # runtime; superseded by the pepperstone engine). Its SegmentStore has
+    # runtime; superseded by the ctrader engine). Its SegmentStore has
     # pre-existing ordering/dedup bugs — skipping rather than fixing dead code.
-    @skip("legacy sync engine is dead code (superseded by pepperstone engine)")
+    @skip("legacy sync engine is dead code (superseded by ctrader engine)")
     def test_append_late_tick_inserts_in_order(self) -> None:
         store = self._store()
         store.append([{"ts": 1000, "last": 1.0, "seq": 1}])
@@ -615,7 +615,7 @@ class SegmentStorePropertyTests(_SyncTestCase):
     """Invariant checks across seeded random scenarios (I1/I2/I4)."""
 
     # ponytail: legacy sync engine is dead code — see note above.
-    @skip("legacy sync engine is dead code (superseded by pepperstone engine)")
+    @skip("legacy sync engine is dead code (superseded by ctrader engine)")
     def test_ordering_invariant_random_shuffles(self) -> None:
         for seed in (1, 2, 3, 4, 5):
             rng = random.Random(seed)
@@ -656,7 +656,7 @@ class SegmentStorePropertyTests(_SyncTestCase):
             self.assertEqual(ts, sorted(ts), f"seed {seed}: I1 ordering invariant")
 
     # ponytail: legacy sync engine is dead code — see note above.
-    @skip("legacy sync engine is dead code (superseded by pepperstone engine)")
+    @skip("legacy sync engine is dead code (superseded by ctrader engine)")
     def test_dedup_invariant_random_duplicates(self) -> None:
         for seed in (11, 12, 13, 14, 15):
             rng = random.Random(seed)
@@ -1004,7 +1004,7 @@ class SyncEngineGapDetectionTests(_SyncTestCase):
             eng.stop()
 
     # ponytail: legacy sync engine is dead code — see note above.
-    @skip("legacy sync engine is dead code (superseded by pepperstone engine)")
+    @skip("legacy sync engine is dead code (superseded by ctrader engine)")
     def test_recovery_backfill_returns_to_live(self) -> None:
         eng = self._live_engine()
         try:
@@ -1125,7 +1125,7 @@ class SyncEngineBackfillTests(_SyncTestCase):
             eng.stop()
 
     # ponytail: legacy sync engine is dead code — see note above.
-    @skip("legacy sync engine is dead code (superseded by pepperstone engine)")
+    @skip("legacy sync engine is dead code (superseded by ctrader engine)")
     def test_backfill_result_shape(self) -> None:
         now = datetime.now(timezone.utc)
         history = [
@@ -1177,7 +1177,7 @@ class SyncEngineIntegrationTests(_SyncTestCase):
         self.assertFalse(eng.running)
 
     # ponytail: legacy sync engine is dead code — see note above.
-    @skip("legacy sync engine is dead code (superseded by pepperstone engine)")
+    @skip("legacy sync engine is dead code (superseded by ctrader engine)")
     def test_late_ticks_committed_in_chronological_order(self) -> None:
         """T1 -> T2 -> T4 -> T3 must be stored as T1, T2, T3, T4 (I1)."""
         eng = _engine(["EURUSD"], provider=_StubProvider())

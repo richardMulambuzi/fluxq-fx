@@ -24,7 +24,7 @@ logger = logging.getLogger("forex.broker.factory")
 
 # Canonical built-in provider names (used to decide when lazy registration is
 # worth attempting). Must match the ProviderName enum values.
-_BUILTIN_PROVIDER_NAMES = frozenset({"pepperstone", "mock"})
+_BUILTIN_PROVIDER_NAMES = frozenset({"ctrader", "mock"})
 
 
 class TradingProviderFactory:
@@ -75,16 +75,16 @@ class TradingProviderFactory:
             return
         try:
             from forex.broker.providers.mock import MockProvider
-            from forex.broker.providers.pepperstone import PepperstoneProvider
+            from forex.broker.providers.ctrader import CtraderProvider
         except ImportError as exc:
             raise BrokerError(
                 BrokerErrorCode.UNKNOWN_PROVIDER_ERROR,
                 "Provider implementation modules are not installed "
                 f"(import failed: {exc.name or exc}). Ensure "
-                "forex.broker.providers.{pepperstone,mock} exist.",
+                "forex.broker.providers.{ctrader,mock} exist.",
             ) from exc
 
-        cls.register(PepperstoneProvider.name, PepperstoneProvider)
+        cls.register(CtraderProvider.name, CtraderProvider)
         cls.register(MockProvider.name, MockProvider)
         cls._builtins_registered = True
 
@@ -109,6 +109,8 @@ class TradingProviderFactory:
         """
         config = config or TradingConfig.from_env()
         name = (provider_name or config.active_provider).strip().lower()
+        if name == "pepperstone":
+            name = "ctrader"
 
         provider_class = cls._registry.get(name)
         if provider_class is None and name in _BUILTIN_PROVIDER_NAMES:

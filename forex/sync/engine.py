@@ -683,7 +683,7 @@ class SyncEngine:
         """Subscribe the active provider's live stream into the queue.
 
         Best-effort: providers without a working streaming path (legacy
-        Pepperstone, spec §11.4) simply log; the engine stays LIVE and T6's
+        cTrader, spec §11.4) simply log; the engine stays LIVE and T6's
         recovery controller owns reconnect handling.
         """
         try:

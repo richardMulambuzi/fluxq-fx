@@ -28,7 +28,7 @@ from forex.analysis.signal_lifecycle import SignalState
 from forex.backtest.parser import parse_tf_csv
 from forex.metrics import compare_to_baseline, compute_metrics, group_metrics, print_metrics_table
 from forex.management.commands.snr_fast import SNR_TFS, _aggregate, _floor
-from forex.walkforward import (
+from forex.research.walkforward import (
     CostAwareReplay,
     CostConfig,
     folds_report,

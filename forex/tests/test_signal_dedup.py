@@ -29,7 +29,12 @@ def _make_draft(direction: str) -> SignalDraft:
         entry_time=ENTRY_TIME,
     )
     d.confidence = 80.0
-    d.evidence = {"analyzer": "snr", "htf_bias": 18.0}
+    d.evidence = {
+        "analyzer": "snr",
+        "htf_bias": 18.0,
+        "snr_validation": "engulfing",
+        "snr_fresh": True,
+    }
     d.explanation_parts = ["test setup"]
     d.risk_reward = 2.5
     d.entry_zone_low = 1.0980
@@ -67,9 +72,10 @@ def _make_engine() -> SignalEngine:
 class DedupSameSetupTests(SimpleTestCase):
     def test_evaluate_twice_same_setup_single_active(self):
         eng = _make_engine()
-        # SNR path: single-arg _build_snr_draft; the draft carries its own direction.
-        eng._build_snr_draft = lambda symbol: _make_draft("BUY")
-        eng._contradiction.analyze = lambda *a, **k: FakeReport("TRADE")
+        # SNR runs on the mode's own engine, which owns its contradiction analyzer.
+        snr_eng = eng._engine_for_mode("malysian")
+        snr_eng._build_snr_draft = lambda symbol: _make_draft("BUY")
+        snr_eng._contradiction.analyze = lambda *a, **k: FakeReport("TRADE")
 
         first = eng.evaluate("EURUSD", "malysian")
         second = eng.evaluate("EURUSD", "malysian")

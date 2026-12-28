@@ -1,5 +1,5 @@
 """
-Authorization permissions for the Pepperstone pipeline endpoints (auth-engineer).
+Authorization permissions for the cTrader pipeline endpoints (auth-engineer).
 
 Security Gate 1 findings #6/#7 remediation:
 
@@ -12,7 +12,7 @@ match the ``TICKS_INGEST_API_KEY`` environment variable (generated with
 (``secrets.compare_digest``) so the key cannot be recovered via timing.
 
 Regular authenticated users are explicitly denied (403) — they must never be
-able to place real orders on the firm's Pepperstone account or inject ticks
+able to place real orders on the firm's cTrader account or inject ticks
 into the spread risk gate / MTF strategy.
 """
 from __future__ import annotations

@@ -66,15 +66,23 @@ class LowConfidenceEmissionTests(SimpleTestCase):
             draft = SignalDraft(direction=direction, entry=1.1000, stop_loss=1.0970, take_profit=1.1060,
                                 entry_time=ENTRY_TIME)
             draft.confidence = confidence
-            draft.evidence = {"analyzer": "snr", "htf_bias": 8.0}
+            draft.evidence = {
+                "analyzer": "snr", "htf_bias": direction.lower(),
+                "snr_validation": "engulfing", "snr_fresh": 1.0,
+                "snr_clean": True, "snr_rule3_ok": True,
+                "killzone": ["london_kz"],
+            }
             draft.explanation_parts = ["low-conviction test setup"]
             draft.risk_reward = 2.0
             draft.entry_zone_low = 1.0980
             draft.entry_zone_high = 1.1020
             return draft
 
-        eng._build_snr_draft = build_draft
-        eng._contradiction.analyze = lambda *a, **k: _FakeReport("TRADE")
+        runner = eng._engine_for_mode("malysian")
+        for e in (eng, runner):
+            e._contradiction.analyze = lambda *a, **k: _FakeReport("TRADE")
+            e._build_market_state = lambda symbol, direction, evidence: {}
+        runner._build_snr_draft = build_draft
         return eng
 
     def test_confidence_40_emits_weak_signal(self):

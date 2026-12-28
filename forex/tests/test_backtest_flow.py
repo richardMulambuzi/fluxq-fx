@@ -186,8 +186,8 @@ class MultipleSignalsReturnedTests(SimpleTestCase):
         )
         with mock.patch.object(MalysianStrategy, "evaluate", return_value=inert), \
              mock.patch.object(MovingAveragesStrategy, "evaluate", return_value=inert):
-            eng._evaluate_snr = lambda symbol: [_signal("sig_mal", "malysian", "BUY", 80.0)]
-            eng._evaluate_mtf = lambda symbol: [_signal("sig_mtf", "moving_averages", "SELL", 70.0)]
+            eng._engine_for_mode("malysian")._evaluate_snr = lambda symbol: [_signal("sig_mal", "malysian", "BUY", 80.0)]
+            eng._engine_for_mode("Moving_averages")._evaluate_mtf = lambda symbol: [_signal("sig_mtf", "moving_averages", "SELL", 70.0)]
 
             out = eng.evaluate("XAUUSD", "both", closed_tf=3600)
 
@@ -208,8 +208,8 @@ class CombinedAttributionTests(SimpleTestCase):
         import forex.analysis.strategy as strat
         with mock.patch.object(strat.MalysianStrategy, "evaluate", return_value=inert), \
              mock.patch.object(strat.MovingAveragesStrategy, "evaluate", return_value=inert):
-            eng._evaluate_snr = lambda symbol: [_signal("sig_c", "malysian", "BUY", 80.0)]
-            eng._evaluate_mtf = lambda symbol: [_signal("sig_m", "moving_averages", "BUY", 75.0)]
+            eng._engine_for_mode("malysian")._evaluate_snr = lambda symbol: [_signal("sig_c", "malysian", "BUY", 80.0)]
+            eng._engine_for_mode("Moving_averages")._evaluate_mtf = lambda symbol: [_signal("sig_m", "moving_averages", "BUY", 75.0)]
             out = eng.evaluate("XAUUSD", "both", closed_tf=3600)
 
         self.assertEqual(len(out), 1)
@@ -222,8 +222,7 @@ class CombinedAttributionTests(SimpleTestCase):
     def test_single_strategy_signal_not_marked_combined(self):
         eng = SignalEngine(cache=HotCache())
         eng._build_market_state = lambda symbol, direction, evidence: {}
-        eng._evaluate_snr = lambda symbol: [_signal("sig_c", "malysian", "BUY", 80.0)]
-        eng._evaluate_mtf = lambda symbol: []
+        eng._engine_for_mode("malysian")._evaluate_snr = lambda symbol: [_signal("sig_c", "malysian", "BUY", 80.0)]
         out = eng.evaluate("XAUUSD", "malysian", closed_tf=3600)
         self.assertEqual(len(out), 1)
         sig = out[0]
@@ -258,7 +257,8 @@ class StreamUploadTests(TestCase):
 
         def fake_run(candles, symbol, strategies=None, initial_balance=10000.0,
                      risk_per_trade=0.01, progress_callback=None,
-                     higher_tf_candles=None, base_timeframe=60):
+                     higher_tf_candles=None, base_timeframe=60,
+                     fee_schedule=None, captured_spreads=None):
             progress_callback({
                 "processed": 1, "total": 2, "percent": 50.0,
                 "signals_so_far": 0, "symbol": symbol,

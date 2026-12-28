@@ -3,6 +3,7 @@ Tests for market API signals endpoints, specifically signals_snr with live=true 
 """
 import json
 from unittest.mock import patch, MagicMock
+from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
@@ -20,6 +21,7 @@ class SignalsSNRTestCase(SimpleTestCase):
     """Test /api/v1/signals/snr/ endpoint with live=true/false."""
 
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
         self.url = reverse("api-signals-snr")
         # Reset global lifecycle before each test
@@ -299,14 +301,14 @@ class SignalsSNRTestCase(SimpleTestCase):
 
         # Instrument
         self.assertEqual(sig_data["instrument"]["symbol"], "XAUUSD")
-        self.assertEqual(sig_data["instrument"]["exchange"], "pepperstone")
+        self.assertEqual(sig_data["instrument"]["exchange"], "ctrader")
         self.assertEqual(sig_data["instrument"]["coin"], "XAU")
 
         # Bias
         self.assertEqual(sig_data["bias"]["direction"], "BUY")
         self.assertEqual(sig_data["bias"]["side"], "BUY")
         self.assertEqual(sig_data["bias"]["confidence"], 80.0)
-        self.assertEqual(sig_data["bias"]["strength"], "STRONG")
+        self.assertEqual(sig_data["bias"]["strength"], "RECOMMENDED")
 
         # Execution
         self.assertEqual(sig_data["execution"]["orderType"], "LIMIT")
@@ -329,6 +331,7 @@ class SignalsSNRIntegrationTestCase(SimpleTestCase):
     """Integration tests with mock ClickHouse for live=false path."""
 
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
         self.url = reverse("api-signals-snr")
 
@@ -341,7 +344,7 @@ class SignalsSNRIntegrationTestCase(SimpleTestCase):
         mock_client = MagicMock()
         mock_client.query.return_value.result_set = [
             ("sig_123", "EURUSD", "BUY", "CONFIRMED", "2024-01-01 12:00:00",
-             1.0850, 1.0800, 1.0950, "snr", '{"analyzer": "snr"}', "", "15m", "trending", 2.0, "STRONG", False, '[]'),
+             1.0850, 1.0800, 1.0950, 1.0840, 1.0860, 75.0, '{"analyzer": "snr"}', "", "malysian", "15m", "trending", 2.0),
         ]
         mock_get_client.return_value = mock_client
 

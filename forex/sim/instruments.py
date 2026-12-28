@@ -64,7 +64,7 @@ class ContractSpec:
 
 # Default contract table. EURUSD pip value per standard lot is $10; JPY pairs
 # carry the same $10/pip at 1 lot despite a 0.01 pip size.  Keep this in sync
-# with the broker the live engine talks to (Pepperstone) for realism.
+# with the broker the live engine talks to (cTrader) for realism.
 _SPECS: dict[str, ContractSpec] = {
     "EURUSD": ContractSpec("EURUSD", 0.0001, 10.0),
     "GBPUSD": ContractSpec("GBPUSD", 0.0001, 10.0),

@@ -27,13 +27,13 @@
 | `forex/broker/config.py` | `TradingConfig.from_env()` — `TRADING_PROVIDER` (default `mock`), `TRADING_MODE` (demo\|paper\|live) |
 | `forex/broker/errors.py` | `BrokerError` + `BrokerErrorCode` taxonomy — reused by the sync layer |
 | `forex/broker/health.py` | `ProviderHealthMonitor` / `ProviderHealth` — engine health telemetry hooks |
-| `forex/broker/providers/{mock,pepperstone}.py` | The two provider adapters (see §7 for per-provider integration) |
+| `forex/broker/providers/{mock,ctrader}.py` | The two provider adapters (see §7 for per-provider integration) |
 | `forex/broker/views.py` + `urls.py` | Existing `/api/provider/*` endpoints (envelope `{status, message, data, errors}`) |
 | `forex/ticks_views.py` | Existing `/api/ticks/`, `/api/chart-data/`, `/api/mtf-status/`, `/api/trade/` endpoints |
 | `forex/clickhouse/connection.py` + `schema.py` | ClickHouse client + `forex_ticks` table (`ReplacingMergeTree ORDER BY (symbol, timestamp)`); **verified `ACCESS_DENIED` (error 497) on the `admin` user — schema creation blocked** |
 | `forex/management/commands/ticks_engine.py` | Existing provider-independent streaming command (the engine's sibling/ancestor) |
-| `forex/pepperstone/ticks_engine.py` | Legacy Pepperstone streaming engine (reactor in main thread, batched ClickHouse sink, exponential-backoff reconnect) |
-| `forex/pepperstone/query_worker.py` | One-shot subprocess query worker (Pepperstone query plane) |
+| `forex/ctrader/ticks_engine.py` | Legacy cTrader streaming engine (reactor in main thread, batched ClickHouse sink, exponential-backoff reconnect) |
+| `forex/ctrader/query_worker.py` | One-shot subprocess query worker (cTrader query plane) |
 | `forex/settings.py` | Django settings — SQLite default DB, DRF JWT + `IsAuthenticated`, user throttle 100/min |
 | `requirements.txt` | `numpy==2.2.1` present; `clickhouse-connect==0.8.11`; `websocket-client==1.8.0`; **no redis, no channels/daphne** |
 | `templates/` + dashboard views | Web dashboard consumes `/api/chart-data/` (polling), `/api/ticks/`, `/api/provider/candles/`, `/api/provider/market-data/` |
@@ -51,7 +51,7 @@ which broker provider is active, despite four classes of data pathology:
 2. **Duplicates** — occur on reconnects and at historical/live sync boundaries.
 3. **Gaps** — connection loss means `T3–T5` may be missing; the engine must
    detect and recover.
-4. **Broker availability** — Pepperstone token may be unavailable for days;
+4. **Broker availability** — cTrader token may be unavailable for days;
     Mock always works. The app must run on any provider via the
     `TRADING_PROVIDER` switch **without rewriting the engine**.
 
@@ -136,12 +136,12 @@ forex.sync ──uses──▶ forex.broker (TradingProvider, TradingProviderFac
                     MarketTick, BrokerError, BrokerErrorCode, ProviderHealth)
 forex.sync ──uses──▶ numpy (storage only)
 forex.sync ──optional──▶ forex.clickhouse (archival sink, best-effort)
-forex.sync ──NEVER──▶ forex.pepperstone.* / provider internals
+forex.sync ──NEVER──▶ forex.ctrader.* / provider internals
 ```
 
 Provider-specific integration details (e.g. REST/OTP flows, 1000-tick
 paging caps, symbol-list endpoints) are **confined to the individual provider
-adapter** (e.g. `forex/broker/providers/pepperstone.py`). The engine is
+adapter** (e.g. `forex/broker/providers/ctrader.py`). The engine is
 untouched by them — this is the primary payoff of the broker abstraction.
 
 ---
@@ -415,7 +415,7 @@ BackfillPlanner(provider, symbol, start, end):
     # window sized so each page returns ≤ cap (default 1000 ticks ≈ 1000 s at
     # 1 tick/s). Historical data is retrievable via paged start/end windows
     # when the provider advertises supports_ticks_range.
-    # Pepperstone: falls back to provider.get_ticks(limit) (newest-first,
+    # cTrader: falls back to provider.get_ticks(limit) (newest-first,
     # subprocess per call — slow, rate-limited).
     # Mock: bounded by the provider's 1000-tick buffer — best-effort partial
     # window; the engine tolerates it (gaps simply remain unfilled).
@@ -446,7 +446,7 @@ def get_ticks_range(self, symbol: str, start: datetime, end: datetime,
   (`SYNC_INGEST_QUEUE_SIZE`, default 100,000):
   - Provider subscription listener thread → `queue.put(normalized_tick)`
   - Mock tick-loop thread → `queue.put(...)`
-  - Legacy Pepperstone `TicksEngine._on_message` → `queue.put(...)`
+  - Legacy cTrader `TicksEngine._on_message` → `queue.put(...)`
   - Backfill worker thread(s) → `queue.put(...)` (pages normalized first)
 - Provider callback threads **never touch storage** — they only `put()`.
   This mirrors the existing `_StreamingTickSink` pattern in
@@ -493,14 +493,14 @@ def get_ticks_range(self, symbol: str, start: datetime, end: datetime,
 
 | Provider | Live ticks | Historical backfill | Notes |
 |---|---|---|---|
-| **Pepperstone** | Legacy `forex.pepperstone.ticks_engine.TicksEngine` session callbacks wired into the engine's queue (the provider's `subscribe_to_market_data` is in-process-only — no reactor) | `get_ticks_range` default → `get_ticks(limit)` via one-shot `query_worker` subprocess (~1–2 s/call) — slow; planner rate-limits; recovery tolerates slow backfill | Token currently unavailable for days — engine must run on other providers meanwhile (it does: provider-neutral) |
+| **cTrader** | Legacy `forex.ctrader.ticks_engine.TicksEngine` session callbacks wired into the engine's queue (the provider's `subscribe_to_market_data` is in-process-only — no reactor) | `get_ticks_range` default → `get_ticks(limit)` via one-shot `query_worker` subprocess (~1–2 s/call) — slow; planner rate-limits; recovery tolerates slow backfill | Token currently unavailable for days — engine must run on other providers meanwhile (it does: provider-neutral) |
 | **Mock** | `subscribe_to_market_data` daemon thread (1 tick/symbol/0.5 s) → queue | `get_ticks` bounded by the 1000-tick internal buffer — best-effort partial window | Primary integration-test vehicle; fail modes (`set_fail_mode`) exercise GAP/BACKFILLING paths |
 
 ### 7.2 Consumers → engine window
 
 | Consumer | Today | With engine (phased) |
 |---|---|---|
-| **Strategy** (`forex/mtf_strategy.py`, `mtf_aggregator` command) | ClickHouse `get_ohlc_bars` | Phase 3: `BarAggregator` over `engine.query_range` produces the same bar shape; flag `SYNC_SERVE_STRATEGY` |
+| **Strategy** (`forex/trading/mtf_strategy.py`, `mtf_aggregator` command) | ClickHouse `get_ohlc_bars` | Phase 3: `BarAggregator` over `engine.query_range` produces the same bar shape; flag `SYNC_SERVE_STRATEGY` |
 | **Charts / frontend** (`/api/chart-data/`) | ClickHouse `get_recent_ticks` | Phase 2: re-point to `engine.query_range` behind `SYNC_SERVE_CHART_DATA`; response shape `{bid, ask, spread, time}` unchanged; fallback to ClickHouse |
 | **Frontend live updates** | polling | Phase 4: `api-architect` defines `/api/sync/*` (status, window stats, query, SSE subscribe) — **proposed, not yet specified** |
 | **Archival** | ClickHouse `insert_ticks_batch` | Engine publishes committed ticks to the same best-effort sink (unchanged behavior) |
@@ -510,7 +510,7 @@ def get_ticks_range(self, symbol: str, start: datetime, end: datetime,
 - `GET /api/provider/market-data/` — unchanged (one-shot provider call).
 - `GET /api/provider/candles/` — unchanged.
 - `POST /api/ticks/` — unchanged (legacy ingest path remains for the
-  Pepperstone HTTP fallback).
+  cTrader HTTP fallback).
 - `GET /api/chart-data/` — Phase 2 re-point (see above), same contract.
 - New `/api/sync/*` endpoints are **proposals for `api-architect`** — this
   spec does not invent their contracts.
@@ -566,7 +566,7 @@ def get_ticks_range(self, symbol: str, start: datetime, end: datetime,
 - `set_fail_mode("network")` mid-stream → `GAP` → recovery → `LIVE`.
 - Duplicate injection at the historical/live sync boundary (backfill overlap).
 - Late-tick injection after live ticks (T1→T2→T4→T3).
-- Provider switch mid-stream (`factory.switch("mock"→"pepperstone"→"mock")`).
+- Provider switch mid-stream (`factory.switch("mock"→"ctrader"→"mock")`).
 - Cold start: full backfill → seamless transition to live.
 
 ### 9.4 Verification commands
@@ -605,7 +605,7 @@ their provider adapter and are invisible to the engine.
    boundary is exact at 34 × 100k.
 3. **`get_ticks_range` is a proposed additive contract** on `TradingProvider`;
    until it lands, the planner falls back to `get_ticks(limit)`.
-4. **Pepperstone live streaming** remains the legacy `TicksEngine`'s job; the
+4. **cTrader live streaming** remains the legacy `TicksEngine`'s job; the
    sync engine consumes its session callbacks. The provider's
    `subscribe_to_market_data` is in-process-only by design (one-shot reactor).
 5. **ClickHouse stays an optional archival sink** — never a correctness
